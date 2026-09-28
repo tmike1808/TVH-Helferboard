@@ -1,7 +1,13 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDashboardStore } from './store/useDashboardStore'
 import { createMatchdayGroups } from './utils/matchdays'
+import {
+  createGameElementId,
+  findDirectLinkGame,
+  getDirectLinkGameId,
+  includeDirectLinkGame
+} from './utils/gameShare'
 
 import Sidebar from './components/Sidebar'
 import Topbar from './components/Topbar'
@@ -17,6 +23,18 @@ import { useAdminAuth } from './hooks/useAdminAuth'
 export default function App() {
 
   const [activePage, setActivePage] = useState('dashboard')
+  const [directLinkGameId] = useState(() => (
+    typeof window === 'undefined'
+      ? null
+      : getDirectLinkGameId(window.location.search)
+  ))
+  const [dashboardLoadComplete, setDashboardLoadComplete] = useState(false)
+  const [directLinkOverrideActive, setDirectLinkOverrideActive] = useState(
+    Boolean(directLinkGameId)
+  )
+  const [highlightedGameId, setHighlightedGameId] = useState(null)
+  const navigatedGameIdRef = useRef(null)
+  const directLinkFilterBaselineRef = useRef(null)
   const {
     isAdmin,
     loading: authLoading,
@@ -28,7 +46,11 @@ export default function App() {
   const {
     games,
     showPastGames,
+    selectedCategory,
+    selectedTeamIds,
     selectedMatchdayIds,
+    selectedRoleNames,
+    openSelectedRolesOnly,
     loadData,
     getFilteredGames
   } = useDashboardStore()
@@ -38,13 +60,93 @@ export default function App() {
       return
     }
 
-    loadData().catch(error => {
-      console.error('Dashboard-Daten konnten nicht geladen werden.', error)
-    })
+    let active = true
+    setDashboardLoadComplete(false)
+
+    loadData()
+      .catch(error => {
+        console.error('Dashboard-Daten konnten nicht geladen werden.', error)
+      })
+      .finally(() => {
+        if (active) {
+          setDashboardLoadComplete(true)
+        }
+      })
+
+    return () => {
+      active = false
+    }
   }, [activePage, loadData])
 
   const filteredGames = getFilteredGames()
-  const matchdayGroups = createMatchdayGroups(filteredGames, games)
+  const targetGame = findDirectLinkGame(games, directLinkGameId)
+  const visibleGames = includeDirectLinkGame({
+    filteredGames,
+    games,
+    gameId: directLinkGameId,
+    enabled: directLinkOverrideActive
+  })
+  const matchdayGroups = createMatchdayGroups(visibleGames, games)
+  const filterSignature = JSON.stringify({
+    selectedCategory,
+    selectedTeamIds,
+    showPastGames,
+    selectedMatchdayIds,
+    selectedRoleNames,
+    openSelectedRolesOnly
+  })
+
+  useEffect(() => {
+    if (
+      activePage !== 'dashboard'
+      || !dashboardLoadComplete
+      || !targetGame
+      || navigatedGameIdRef.current === directLinkGameId
+    ) {
+      return undefined
+    }
+
+    navigatedGameIdRef.current = directLinkGameId
+    directLinkFilterBaselineRef.current = filterSignature
+    setHighlightedGameId(directLinkGameId)
+
+    const frameId = window.requestAnimationFrame(() => {
+      const target = document.getElementById(
+        createGameElementId(directLinkGameId)
+      )
+      const reduceMotion = window.matchMedia?.(
+        '(prefers-reduced-motion: reduce)'
+      ).matches
+
+      target?.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'center'
+      })
+    })
+    const highlightTimerId = window.setTimeout(() => {
+      setHighlightedGameId(null)
+    }, 3500)
+
+    return () => {
+      window.cancelAnimationFrame(frameId)
+      window.clearTimeout(highlightTimerId)
+    }
+  }, [
+    activePage,
+    dashboardLoadComplete,
+    directLinkGameId,
+    filterSignature,
+    targetGame
+  ])
+
+  useEffect(() => {
+    const baseline = directLinkFilterBaselineRef.current
+
+    if (baseline && filterSignature !== baseline) {
+      directLinkFilterBaselineRef.current = null
+      setDirectLinkOverrideActive(false)
+    }
+  }, [filterSignature])
 
   function navigate(page) {
     setActivePage(page)
@@ -114,8 +216,17 @@ export default function App() {
 
             <MatchdayCalendar />
 
+            {dashboardLoadComplete && directLinkGameId && !targetGame && (
+              <div
+                className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 font-semibold text-amber-900"
+                role="status"
+              >
+                Das verlinkte Spiel wurde nicht gefunden.
+              </div>
+            )}
+
             <div className="space-y-8">
-              {filteredGames.length > 0 ? (
+              {visibleGames.length > 0 ? (
                 matchdayGroups.map(group => (
                   <section
                     key={group.id}
@@ -140,6 +251,8 @@ export default function App() {
                         <MatchCard
                           key={game.id}
                           game={game}
+                          isDirectLinkTarget={String(game.id) === directLinkGameId}
+                          isHighlighted={String(game.id) === highlightedGameId}
                         />
                       ))}
                     </div>

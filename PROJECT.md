@@ -1,8 +1,8 @@
 # TVH Helfer Dashboard
 
-Stand dieser Bestandsaufnahme: 19. August 2026. Grundlage ist der Commit
-`674e5f4` (`feat: add filtered XLSX helper export`) sowie der noch nicht
-committete Arbeitsstand von V24.0.7.6.
+Stand dieser Bestandsaufnahme: 28. September 2026. Grundlage ist der Commit
+`016108c` (`feat: add active ticket desk helper role`) sowie der noch nicht
+committete Arbeitsstand von V24.0.7.7.
 
 ## 1. Projektziel
 
@@ -56,9 +56,12 @@ und Tests bleiben unverändert erhalten. Das eingefrorene Exportmodell besitzt
 weiterhin 13 Spalten und enthält die neue Rolle `Kasse Eintritt` bewusst noch
 nicht. Vor einer späteren Reaktivierung muss es fachlich erweitert und erneut
 vollständig auf Datenschutz, Berechtigungen und Funktion geprüft werden.
-V24.0.7.6 bereitet außerdem `Kasse Eintritt` als sechste Aktive-Rolle mit zwei
-Slots und einer Mindestbesetzung von eins vor. Die zugehörige Remote-Migration
-ist noch nicht angewendet.
+V24.0.7.6 ergänzt außerdem `Kasse Eintritt` als sechste Aktive-Rolle mit zwei
+Slots und einer Mindestbesetzung von eins. Die zugehörige Remote-Migration ist
+angewendet. V24.0.7.7 ergänzt pro MatchCard einen stabilen Direktlink und eine
+kompakte Teilen-Aktion. Ein Direktlink macht das adressierte Spiel temporär
+auch bei abweichenden Filtern oder einem vergangenen Termin sichtbar, ohne
+gespeicherte persönliche Einstellungen zu verändern.
 
 ## 2. Technischer Ist-Zustand
 
@@ -95,10 +98,13 @@ Es gibt keine Skripte für Linting, Formatierung oder Vorschau.
 
 1. `index.html` stellt das Element `#root` bereit und lädt `/src/main.jsx`.
 2. `src/main.jsx` initialisiert React mit `ReactDOM.createRoot`, aktiviert `React.StrictMode`, lädt die globalen Styles und rendert `App`.
-3. `src/App.jsx` lädt beim Mounten die Dashboard-Daten, rendert Sidebar,
-   Topbar, KPIs, Filter, Spieltagskalender und die gefilterten MatchCards.
+3. `src/App.jsx` lädt beim Mounten die Dashboard-Daten, wertet optional
+   `?game=<game-id>` aus und rendert Sidebar, Topbar, KPIs, Filter,
+   Spieltagskalender und die gefilterten MatchCards.
 
-Es ist kein Client-Router installiert. `App` schaltet über lokalen
+Es ist kein Client-Router installiert. Der Queryparameter `game` adressiert
+ausschließlich ein bereits regulär geladenes Spiel und stellt keine eigene
+Route oder Autorisierung dar. `App` schaltet über lokalen
 React-Zustand zwischen Dashboard, Admin-Login, geschützter
 `AdminGamesPage` und geschützter `AdminGameImportPage` um. Beide Adminseiten
 verwenden dieselbe Authentifizierungsprüfung. Die Admin-Session bleibt durch
@@ -222,10 +228,13 @@ Sprint 11 ergänzt `src/components/DashboardExportButton.jsx`,
 `src/services/dashboardExport.js`, `src/utils/dashboardExportModel.js`,
 `tests/dashboardExportModel.test.js` und den Report
 `reports/V24.0.7.5-Sprint-11-XLSX-Export.md`.
-V24.0.7.6 ergänzt die noch nicht remote angewendete Datenmigration
+V24.0.7.6 ergänzt die angewendete Datenmigration
 `supabase/migrations/20260819000100_add_active_ticket_desk_role.sql`, den Test
 `tests/activeTicketDeskRole.test.js` und den Report
 `reports/V24.0.7.6-Active-Ticket-Desk-Role.md`.
+V24.0.7.7 ergänzt `src/utils/gameShare.js`,
+`tests/gameShareLinks.test.js` und den Report
+`reports/V24.0.7.7-Game-Share-Links.md`.
 
 ### Zustandsverwaltung
 
@@ -456,8 +465,9 @@ nach Reload oder Löschung.
 ### Seiten und Komponenten
 
 - `App`: Anwendungsshell, interne Umschaltung zwischen Dashboard, Login und
-  den geschützten Adminseiten für Spieleverwaltung und Spielimport sowie
-  erneutes Laden der Dashboard-Daten bei jedem Öffnen des Dashboards.
+  den geschützten Adminseiten für Spieleverwaltung und Spielimport, erneutes
+  Laden der Dashboard-Daten bei jedem Öffnen des Dashboards sowie einmalige
+  Auflösung und Ansteuerung eines optionalen Spiel-Direktlinks.
 - `useAdminAuth`: lokale Auth-Steuerung mit Session-, Lade-, Fehler- und
   Adminstatus; sperrt nicht freigeschaltete oder nicht prüfbare Sitzungen.
 - `Sidebar`: Navigation zwischen Dashboard, „Spiele verwalten“ und
@@ -482,8 +492,10 @@ nach Reload oder Löschung.
   Tastaturbedienung und sichtbaren Fokuszuständen.
 - `MatchCard`: aufklappbare Spielkarte, dynamische Rollenanzeige, textlich
   unterscheidbaren Mindest-/Durchführbarkeits-/Vollstatus sowie Ein- und
-  Austragen von Helfern. Die Aktionen verwenden kompakte, zugängliche
+  Austragen von Helfern. Die Helferaktionen verwenden kompakte, zugängliche
   40×40-Pixel-Buttons mit ✓ und ×, damit Helfernamen mehr Breite erhalten.
+  Eine separate 40×40-Pixel-Aktion teilt ausschließlich die öffentlichen
+  Spieldaten und den zentral erzeugten Direktlink.
 - `AdminGamesPage`: erreichbare Spieleverwaltung mit lokalem Lade-, Fehler-,
   Leer-, Formular-, Speicher-, Auswahl-, Einzel-/Sammellösch- und
   Meldungszustand; aktualisiert nach Mutationen Adminliste und Dashboard-Store.
@@ -510,6 +522,19 @@ nach Reload oder Löschung.
 
 ### Aktuell implementierte Funktionen
 
+- Zentral erzeugter Spiel-Direktlink auf Basis der aktuellen Origin und des
+  aktuellen Pathname im Schema `?game=<URL-kodierte-Spiel-ID>`; sonstige
+  Queryparameter und Hashfragmente werden nicht übernommen.
+- Bevorzugtes Teilen über `navigator.share`; bei fehlender Web Share API wird
+  nur der Direktlink über `navigator.clipboard.writeText` oder einen
+  kompatiblen DOM-Fallback kopiert und sichtbar bestätigt.
+- Einmalige Auflösung des Direktlink-Ziels nach dem asynchronen Datenladen,
+  automatisches Öffnen, bewegungsreduziert steuerbares Zentrieren und kurze
+  dezente Zielmarkierung.
+- Temporäre Sichtbarkeitsausnahme für Direktlink-Ziele trotz Kategorie-,
+  Team-, Spieltag-, Rollen-, Offen- oder Vergangenheitsfilter; eine folgende
+  manuelle Filteränderung beendet die Ausnahme, ohne gespeicherte Ansichten zu
+  überschreiben.
 - Vorläufig keine öffentliche XLSX-Aktion im Dashboard. Der erhaltene,
   clientseitige Exportcode verwendet weiterhin exakt den von
   `getFilteredGames()` gelieferten Spielbestand ohne zweite Filterlogik.
@@ -650,7 +675,9 @@ wieder entfernt.
   Freischaltung eines Auth-Benutzers; dieser Ablauf ist end-to-end bestätigt.
 - Die separaten Sidebar-Einträge „Kalender“, „Helfer“ und „Teams“ sind
   deaktiviert; der Spieltagskalender innerhalb des Dashboards ist funktional.
-- Es gibt keine URL-basierte Navigation; die aktuelle Seite wird nur im lokalen Zustand von `App` gehalten.
+- Es gibt weiterhin keine allgemeinen URL-basierten Seitenrouten. Ausschließlich
+  ein optionaler `game`-Queryparameter adressiert ein Dashboard-Spiel; die
+  aktuelle Seite wird weiterhin im lokalen Zustand von `App` gehalten.
 - Die konfigurierte Instanz enthält inzwischen 63 Saisonspiele. Sprint 3
   behandelt diese ausschließlich lesend; weder Import- noch Spieldaten werden
   im Rahmen des UX-Refactorings verändert.
@@ -666,7 +693,8 @@ wieder entfernt.
 - Beim Austragen gibt es keine Bestätigung und keinen Besitznachweis. Die DB-0-Policy muss deshalb für die öffentliche Austragefunktion derzeit das Löschen jeder sichtbaren Zuordnung anhand ihrer ID erlauben.
 - Die DB-0-Migration verhindert namensgleiche Doppeleinträge je Spiel und Rolle ohne Beachtung der Groß-/Kleinschreibung. Eine konkurrierende Überbuchung über `helper_roles.slots` wird weiterhin nicht serverseitig verhindert.
 - Das Dashboard besitzt weiterhin keine eigene Lade-, Leer-, Netzwerkfehler- oder Wiederholungsansicht; die Admin-Spieleübersicht behandelt Laden, Fehler und leere Daten.
-- 220 automatisierte Tests decken unter anderem Dashboardfilter,
+- 256 automatisierte Tests decken unter anderem Spiel-Direktlinks,
+  Share-Modell und Fallbacks, Dashboardfilter,
   Berlin-basierte Vergangenheitslogik, Kalender-Kaskade, Spieltagsbildung,
   Kalender-Monatsmatrix und -Auswahl, Rollenpriorisierung, Mindestbesetzung,
   KPI-/Offenstatus, Excel-Parser und Importworkflow ab. Für das Spiele-CRUD
@@ -780,9 +808,9 @@ sie nur die Rolle `authenticated`.
 
 Die Farblogik und Sortierung sind im Code umgesetzt. Die Datenmigration aus
 Sprint 1C.1 aktualisiert bestehende Projekte auf diese offiziellen Werte; der
-Seed enthält dieselben Werte für neue Datenbanken. Nach Anwendung der noch
-ausstehenden V24.0.7.6-Migration betragen die Gesamtbedarfe 14 Plätze für
-Aktive und 10 Plätze für Jugend.
+Seed enthält dieselben Werte für neue Datenbanken. Nach Anwendung der
+V24.0.7.6-Migration betragen die Gesamtbedarfe 14 Plätze für Aktive und 10
+Plätze für Jugend.
 
 Für Aktive/Verkauf und Aktive/Ordner gilt `minimum_staff = 3` bei
 `slots = 4`. Für Aktive/Kasse Eintritt gilt `minimum_staff = 1` bei
@@ -991,4 +1019,7 @@ geprüft dokumentiert.
   Seed, dynamischer Anzeige und Filterung; die öffentliche XLSX-Aktion wird
   bis zu einer späteren fachlichen Erweiterung und vollständigen Neuprüfung
   vorläufig ausgeblendet.
+- **V24.0.7.7:** ergänzt stabile Spiel-Direktlinks, Web Share mit
+  Kopierfallback sowie eine einmalige, filterunabhängige Zielnavigation ohne
+  neue Route, Abhängigkeit oder Datenbankänderung.
 - **Später:** handball.net-Import; nicht Teil des aktuellen MVP.

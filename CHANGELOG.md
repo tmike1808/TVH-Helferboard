@@ -1,5 +1,17 @@
 # Changelog
 
+## V24.0.7.7 – Einzelne Spiele per Direktlink teilen
+- Stabile, zentral erzeugte Direktlinks im Schema `?game=<game-id>` ohne hart codierte Domain oder mitgeteilte Filterparameter ergänzt
+- Jede MatchCard um eine kompakte, zugängliche 40×40-Pixel-Aktion „Spiel teilen“ erweitert
+- Native Web Share API bevorzugt und Zwischenablage- sowie DOM-Kopierfallback ohne neue Abhängigkeit umgesetzt
+- Kurzen Share-Text ausschließlich aus öffentlichen Spieldaten, vorhandener Datums-/Zeitformatierung und Direktlink aufgebaut
+- Zielspiel nach dem asynchronen Dashboard-Laden einmalig geöffnet, zentriert und vorübergehend dezent hervorgehoben
+- Direktlink-Ausnahme für abweichende Filter, gespeicherte Ansichten, Spieltagsfilter und vergangene Spiele ergänzt, ohne persönliche Voreinstellungen zu verändern
+- Unbekannte Spiel-ID mit unaufdringlicher Meldung abgefangen; normales Dashboard bleibt bedienbar
+- 25 automatisierte Direktlink-, Share-, Datenschutz-, Fallback- und Navigationsprüfungen ergänzt sowie zeitabhängige bestehende Filtertests reproduzierbar fixiert
+- Keine neue Abhängigkeit sowie keine Supabase-, Datenbank-, Migration-, RLS-, Policy-, Grant- oder produktive Datenänderung vorgenommen
+- Öffentlicher XLSX-Export bleibt unverändert deaktiviert
+
 ## V24.0.7.6 – Kasse Eintritt und vorläufig deaktivierter XLSX-Export
 - Neue Aktive-Helferrolle `Kasse Eintritt` mit zwei Slots, Mindestbesetzung eins und fachlicher Position zwischen Wischer und Verkauf vorbereitet
 - Wiederholbare, additive Datenmigration ergänzt; bestehende Aktive-Rollen werden ohne feste IDs kollisionsfrei auf die Reihenfolge 1 bis 6 gesetzt

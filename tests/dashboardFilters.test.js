@@ -62,6 +62,8 @@ const games = [
   is_home
 }))
 
+const FILTER_TEST_NOW = new Date('2026-08-01T10:00:00.000Z')
+
 function assignment(id, gameId, roleId) {
   return { id, game_id: gameId, role_id: roleId }
 }
@@ -72,6 +74,7 @@ function filter(overrides = {}) {
     teams,
     roles,
     assignments: [],
+    now: FILTER_TEST_NOW,
     ...overrides
   })
 }
@@ -491,6 +494,7 @@ test('45. Offenfilter behält Verkauf und Ordner bei 3/4 und entfernt sie bei 4/
       roles: roles.map(item => item.id === role.id
         ? { ...item, minimum_staff: 3 }
         : item),
+      now: FILTER_TEST_NOW,
       selectedRoleNames: [roleName],
       openSelectedRolesOnly: true
     }
@@ -565,6 +569,7 @@ test('46. Kasse Eintritt bleibt im Offenfilter bei 0/2 und 1/2 sichtbar', () => 
     games: [games[0]],
     teams,
     roles,
+    now: FILTER_TEST_NOW,
     selectedRoleNames: ['Kasse Eintritt'],
     openSelectedRolesOnly: true
   }
@@ -587,6 +592,7 @@ test('47. Kasse Eintritt wird im Offenfilter bei 2/2 ausgeblendet', () => {
     games: [games[0]],
     teams,
     roles,
+    now: FILTER_TEST_NOW,
     assignments: [
       assignment('ticket-1', 'g-h1', 'a-ticket-desk'),
       assignment('ticket-2', 'g-h1', 'a-ticket-desk')

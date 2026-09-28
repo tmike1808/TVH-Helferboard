@@ -1,5 +1,6 @@
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Share2 } from 'lucide-react'
 import { useDashboardStore } from '../store/useDashboardStore'
 import {
   createAssignment,
@@ -16,10 +17,21 @@ import {
   getRoleStaffingStatus,
   STAFFING_STATUS
 } from '../utils/staffingStatus'
+import {
+  createGameElementId,
+  shareGame
+} from '../utils/gameShare'
 
-export default function MatchCard({ game }) {
+export default function MatchCard({
+  game,
+  isDirectLinkTarget = false,
+  isHighlighted = false
+}) {
 
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(isDirectLinkTarget)
+  const [sharing, setSharing] = useState(false)
+  const [shareFeedback, setShareFeedback] = useState('')
+  const shareFeedbackTimerRef = useRef(null)
 
   const {
     teams,
@@ -45,15 +57,64 @@ export default function MatchCard({ game }) {
     ? 'bg-emerald-100 text-emerald-700'
     : 'bg-orange-100 text-orange-700'
 
-  return (
-    <article className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+  useEffect(() => {
+    if (isDirectLinkTarget) {
+      setExpanded(true)
+    }
+  }, [isDirectLinkTarget])
 
-      <button
-        type="button"
-        className="flex w-full min-w-0 flex-col items-start justify-between gap-4 text-left sm:flex-row"
-        onClick={() => setExpanded(!expanded)}
-        aria-expanded={expanded}
-      >
+  useEffect(() => () => {
+    window.clearTimeout(shareFeedbackTimerRef.current)
+  }, [])
+
+  async function handleShare() {
+    if (sharing) {
+      return
+    }
+
+    setSharing(true)
+    setShareFeedback('')
+
+    try {
+      const result = await shareGame({
+        game,
+        team,
+        currentUrl: window.location.href
+      })
+
+      if (result.message) {
+        setShareFeedback(result.message)
+        window.clearTimeout(shareFeedbackTimerRef.current)
+        shareFeedbackTimerRef.current = window.setTimeout(() => {
+          setShareFeedback('')
+        }, 3000)
+      }
+    } catch {
+      setShareFeedback('Das Spiel konnte nicht geteilt werden.')
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  return (
+    <article
+      id={createGameElementId(game.id)}
+      className={
+        'min-w-0 rounded-3xl border bg-white p-4 shadow-sm transition-shadow motion-reduce:transition-none sm:p-5 ' +
+        (isHighlighted
+          ? 'border-[#8B1E2D] ring-2 ring-[#8B1E2D]/30'
+          : 'border-slate-200')
+      }
+    >
+
+      <div className="flex min-w-0 items-start gap-2 sm:gap-3">
+
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 flex-col items-start justify-between gap-4 rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:flex-row"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+        >
 
         <div className="w-full min-w-0 max-w-full">
 
@@ -81,7 +142,34 @@ export default function MatchCard({ game }) {
           {formatGameStaffingStatus(staffingStatus)}
         </span>
 
-      </button>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleShare}
+          disabled={sharing}
+          aria-label="Spiel teilen"
+          aria-busy={sharing}
+          title="Spiel teilen"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8B1E2D] text-white outline-none hover:bg-[#741826] focus-visible:ring-2 focus-visible:ring-[#8B1E2D] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
+        >
+          <Share2 aria-hidden="true" size={19} strokeWidth={2.5} />
+        </button>
+
+      </div>
+
+      <div className="min-h-5 text-right text-sm" aria-live="polite">
+        {shareFeedback && (
+          <p
+            className={shareFeedback.includes('nicht')
+              ? 'mt-2 font-semibold text-red-700'
+              : 'mt-2 font-semibold text-emerald-700'}
+            role="status"
+          >
+            {shareFeedback}
+          </p>
+        )}
+      </div>
 
       {expanded && (
         <div className="mt-6 grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

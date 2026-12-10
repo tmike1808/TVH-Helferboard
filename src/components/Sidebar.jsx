@@ -14,7 +14,10 @@ import {
 export default function Sidebar({
   activePage = 'dashboard',
   isAdmin = false,
+  hasManagementAccess = false,
+  canManageEvents = false,
   authLoading = false,
+  eventAvailable = false,
   onNavigate,
   onLogout
 }) {
@@ -132,8 +135,10 @@ export default function Sidebar({
 
         <NavItem
           icon={<Users size={18} />}
-          label="Helfer"
-          disabled
+          label="Deckert Cup"
+          active={activePage === 'event'}
+          disabled={!eventAvailable}
+          onClick={() => navigate('event')}
         />
 
         <div className="pt-6 mt-6 border-t border-white/10 text-xs uppercase text-slate-500 font-bold">
@@ -146,23 +151,35 @@ export default function Sidebar({
           disabled
         />
 
-        <NavItem
-          icon={<ClipboardList size={18} />}
-          label="Spiele verwalten"
-          active={activePage === 'admin-games'}
-          onClick={() => navigate('admin-games')}
-        />
+        {(!hasManagementAccess || isAdmin) && (
+          <>
+            <NavItem
+              icon={<ClipboardList size={18} />}
+              label="Spiele verwalten"
+              active={activePage === 'admin-games'}
+              onClick={() => navigate('admin-games')}
+            />
+
+            <NavItem
+              icon={<Calendar size={18} />}
+              label="Spielimport"
+              active={activePage === 'admin-game-import'}
+              onClick={() => navigate('admin-game-import')}
+            />
+          </>
+        )}
 
         <NavItem
-          icon={<Calendar size={18} />}
-          label="Spielimport"
-          active={activePage === 'admin-game-import'}
-          onClick={() => navigate('admin-game-import')}
+          icon={<Users size={18} />}
+          label="Veranstaltungen"
+          active={activePage === 'admin-events'}
+          disabled={hasManagementAccess && !canManageEvents}
+          onClick={() => navigate('admin-events')}
         />
 
       </nav>
 
-      {isAdmin && (
+      {hasManagementAccess && (
         <div className="mt-auto border-t border-white/10 pt-6 lg:mt-8">
           <NavItem
             icon={<LogOut size={18} />}

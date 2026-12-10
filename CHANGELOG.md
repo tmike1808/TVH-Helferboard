@@ -1,5 +1,20 @@
 # Changelog
 
+## V24.0.8.0 – Deckert Cup 2027
+- Eigenen Veranstaltungsbereich mit stabilem Direktlink `?event=deckert-cup` ergänzt; Aufbau am 15.01.2027 und Turniertag am 16.01.2027 werden gemeinsam geführt
+- Dienstgruppen nach Datum gegliedert, anfangs eingeklappt und per Mehrfachauswahl filterbar
+- 112 Helferplätze als 88 Turnierdienst- und 24 interne Spieldienstplätze sowie 15 getrennte Kuchenzusagen modelliert
+- Mindestbesetzung für Kasse und Ordner je Schicht festgelegt. Dienste werden bei erfüllter Mindestbesetzung grün markiert.
+- Zweistufige Freigabe für einzelne Turnierdienste und bestätigte Begegnungen mit serverseitigen Freigabe-, Platzart- und Kapazitätsprüfungen umgesetzt
+- Reservierte Erwachsenenplätze bei Verkauf und Popcorn von numerischer Mindestbesetzung und bestätigter Volljährigkeit getrennt
+- Namen und Kuchensorten auf geschützte Koordinationsansichten begrenzt; öffentlich sind Kapazität, Bedingungen und der eigene browsergebundene Eintrag sichtbar
+- Buchungen und Austragen über transaktionale RPCs mit Zeilensperre, Idempotenzschlüssel, Geheimnachweis und wiederholbarer Abmeldung abgesichert
+- Geschützte Veranstaltungsverwaltung für Zeiten, Mindestzahlen, Freigaben, Begegnungen und Kuchenabgabe ergänzt
+- Veranstaltungsbezogene Koordinationszugänge mit Zugriff ausschließlich auf zugewiesene Veranstaltungen vorbereitet
+- Lokale Testvorschau mit sechs Musterbegegnungen und Kuchenabgabe ab 09:00 Uhr am 16.01.27 (Änderung vorbehalten) ergänzt
+- 268 Tests und Produktions-Build erfolgreich. Offene Abnahmepunkte stehen im [Prüfbericht](reports/V24.0.8.0-Deckert-Cup.md).
+- Migration ausschließlich lokal vorbereitet und nicht produktiv ausgeführt; öffentlicher XLSX-Export bleibt deaktiviert
+
 ## V24.0.7.7 – Einzelne Spiele per Direktlink teilen
 - Stabile, zentral erzeugte Direktlinks im Schema `?game=<game-id>` ohne hart codierte Domain oder mitgeteilte Filterparameter ergänzt
 - Jede MatchCard um eine kompakte, zugängliche 40×40-Pixel-Aktion „Spiel teilen“ erweitert

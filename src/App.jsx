@@ -18,11 +18,20 @@ import MatchCard from './components/MatchCard'
 import AdminGameImportPage from './pages/AdminGameImportPage'
 import AdminGamesPage from './pages/AdminGamesPage'
 import AdminLoginPage from './pages/AdminLoginPage'
+import AdminEventPage from './pages/AdminEventPage'
+import EventPage from './pages/EventPage'
 import { useAdminAuth } from './hooks/useAdminAuth'
+import { DECKERT_CUP_SLUG } from './domain/deckertCup'
 
 export default function App() {
 
-  const [activePage, setActivePage] = useState('dashboard')
+  const [eventSlug, setEventSlug] = useState(() => {
+    if (typeof window === 'undefined') return null
+    return new URLSearchParams(window.location.search).get('event')
+  })
+  const [activePage, setActivePage] = useState(() => (
+    eventSlug ? 'event' : 'dashboard'
+  ))
   const [directLinkGameId] = useState(() => (
     typeof window === 'undefined'
       ? null
@@ -37,6 +46,8 @@ export default function App() {
   const directLinkFilterBaselineRef = useRef(null)
   const {
     isAdmin,
+    managedEventSlugs,
+    hasManagementAccess,
     loading: authLoading,
     error: authError,
     login,
@@ -149,6 +160,20 @@ export default function App() {
   }, [filterSignature])
 
   function navigate(page) {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href)
+
+      if (page === 'event') {
+        const nextSlug = eventSlug || DECKERT_CUP_SLUG
+        setEventSlug(nextSlug)
+        url.searchParams.set('event', nextSlug)
+        url.searchParams.delete('game')
+      } else if (activePage === 'event') {
+        url.searchParams.delete('event')
+      }
+
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    }
     setActivePage(page)
   }
 
@@ -175,7 +200,11 @@ export default function App() {
       )
     }
 
-    if (!isAdmin) {
+    const canAccessCurrentAdminPage = activePage === 'admin-events'
+      ? isAdmin || managedEventSlugs.includes(DECKERT_CUP_SLUG)
+      : isAdmin
+
+    if (!canAccessCurrentAdminPage) {
       return (
         <AdminLoginPage
           loading={authLoading}
@@ -186,9 +215,9 @@ export default function App() {
       )
     }
 
-    return activePage === 'admin-game-import'
-      ? <AdminGameImportPage />
-      : <AdminGamesPage />
+    if (activePage === 'admin-game-import') return <AdminGameImportPage />
+    if (activePage === 'admin-events') return <AdminEventPage />
+    return <AdminGamesPage />
   }
 
   return (
@@ -197,15 +226,23 @@ export default function App() {
       <Sidebar
         activePage={activePage}
         isAdmin={isAdmin}
+        hasManagementAccess={hasManagementAccess}
+        canManageEvents={isAdmin || managedEventSlugs.includes(DECKERT_CUP_SLUG)}
         authLoading={authLoading}
+        eventAvailable
         onNavigate={navigate}
         onLogout={handleLogout}
       />
 
       <main className="w-full min-w-0 max-w-full p-3 sm:p-6 lg:p-7">
 
-        {['admin-games', 'admin-game-import'].includes(activePage) ? (
+        {['admin-games', 'admin-game-import', 'admin-events'].includes(activePage) ? (
           renderAdminPage()
+        ) : activePage === 'event' ? (
+          <EventPage
+            slug={eventSlug || DECKERT_CUP_SLUG}
+            onBack={() => navigate('dashboard')}
+          />
         ) : (
           <>
             <Topbar />

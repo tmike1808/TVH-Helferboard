@@ -98,6 +98,18 @@ export function formatGameStaffingStatus(result) {
   return `${base} – Helfer benötigt`
 }
 
+export function getEventStaffingStatus(shift) {
+  const minimumStaff = shift.minimum_confirmed && !shift.is_cake
+    ? toPositiveInteger(shift.minimum_staff)
+    : 0
+  const adultSlots = toNonNegativeInteger(shift.adult_slots)
+  const ready = minimumStaff > 0
+    && toNonNegativeInteger(shift.booked_count) >= minimumStaff
+    && toNonNegativeInteger(shift.adult_confirmed) >= adultSlots
+
+  return { minimumStaff, ready }
+}
+
 function formatOpenSlots(openSlots) {
   return openSlots === 1
     ? '1 Platz offen'

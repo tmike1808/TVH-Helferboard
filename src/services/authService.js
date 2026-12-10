@@ -48,3 +48,18 @@ export async function isCurrentUserAdmin() {
 
   return data === true
 }
+
+export async function getCurrentUserAccess() {
+  const { data, error } = await supabase.rpc('get_dashboard_access')
+
+  if (error) {
+    throw error
+  }
+
+  return {
+    isAdmin: data?.is_admin === true,
+    eventSlugs: Array.isArray(data?.event_slugs)
+      ? data.event_slugs.filter(value => typeof value === 'string')
+      : []
+  }
+}

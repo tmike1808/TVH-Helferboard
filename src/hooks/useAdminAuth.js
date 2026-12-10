@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getCurrentSession,
+  getCurrentUserAccess,
   isCurrentUserAdmin,
   signInWithPassword,
   signOut,
@@ -27,6 +28,7 @@ function getLoginErrorMessage(error) {
 export function useAdminAuth() {
   const [session, setSession] = useState(null)
   const [isAdmin, setIsAdmin] = useState(false)
+  const [managedEventSlugs, setManagedEventSlugs] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const requestIdRef = useRef(0)
@@ -35,6 +37,7 @@ export function useAdminAuth() {
   const lockLocalAdminAccess = useCallback((message = null) => {
     setSession(null)
     setIsAdmin(false)
+    setManagedEventSlugs([])
     setError(message)
   }, [])
 
@@ -45,6 +48,7 @@ export function useAdminAuth() {
     setError(null)
     setSession(nextSession ?? null)
     setIsAdmin(false)
+    setManagedEventSlugs([])
 
     if (!nextSession) {
       setLoading(false)
@@ -52,14 +56,28 @@ export function useAdminAuth() {
     }
 
     try {
-      const allowed = await isCurrentUserAdmin()
+      let access
+
+      try {
+        access = await getCurrentUserAccess()
+      } catch (accessError) {
+        // Kompatibilität, solange die Deckert-Cup-Migration lokal noch nicht
+        // produktiv angewendet wurde.
+        access = {
+          isAdmin: await isCurrentUserAdmin(),
+          eventSlugs: []
+        }
+      }
+
+      const allowed = access.isAdmin || access.eventSlugs.length > 0
 
       if (requestId !== requestIdRef.current) {
         return
       }
 
       if (allowed) {
-        setIsAdmin(true)
+        setIsAdmin(access.isAdmin)
+        setManagedEventSlugs(access.eventSlugs)
         setLoading(false)
         return
       }
@@ -148,10 +166,22 @@ export function useAdminAuth() {
     setError(null)
     setSession(null)
     setIsAdmin(false)
+    setManagedEventSlugs([])
 
     try {
       signedInSession = await signInWithPassword(email, password)
-      const allowed = await isCurrentUserAdmin()
+      let access
+
+      try {
+        access = await getCurrentUserAccess()
+      } catch (accessError) {
+        access = {
+          isAdmin: await isCurrentUserAdmin(),
+          eventSlugs: []
+        }
+      }
+
+      const allowed = access.isAdmin || access.eventSlugs.length > 0
 
       if (!allowed) {
         await signOut()
@@ -161,7 +191,8 @@ export function useAdminAuth() {
 
       if (requestId === requestIdRef.current) {
         setSession(signedInSession)
-        setIsAdmin(true)
+        setIsAdmin(access.isAdmin)
+        setManagedEventSlugs(access.eventSlugs)
       }
 
       return true
@@ -210,6 +241,8 @@ export function useAdminAuth() {
   return {
     session,
     isAdmin,
+    managedEventSlugs,
+    hasManagementAccess: isAdmin || managedEventSlugs.length > 0,
     loading,
     error,
     login,

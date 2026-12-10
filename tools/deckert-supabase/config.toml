@@ -1,0 +1,15 @@
+project_id = "tvh-deckert-cup-preview"
+
+[api]
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql", "./deckert_cup_preview.sql"]
+
+[auth]
+site_url = "http://localhost:5173"

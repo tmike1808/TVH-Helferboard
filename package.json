@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:deckert": "node tools/deckert-preview.mjs",
+    "test:deckert": "node tools/deckert-preview.mjs --check",
     "build": "vite build",
     "test": "node --test"
   },

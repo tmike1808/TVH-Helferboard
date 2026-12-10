@@ -12,6 +12,7 @@ Die versionierte Grundlage besteht aus:
 - `supabase/migrations/20260810000100_shorten_team_names.sql`
 - `supabase/migrations/20260810000300_add_helper_role_minimum_staff.sql`
 - `supabase/migrations/20260819000100_add_active_ticket_desk_role.sql`
+- `supabase/migrations/20261210000100_deckert_cup_events.sql`
 - `supabase/seed.sql`
 
 Die erste Migration ist die einmalig auszuführende Basismigration. Die
@@ -78,6 +79,25 @@ dadurch die Positionen 5 und 6. Die Migration verwendet keine festen Rollen-
 IDs und verändert weder Spiele noch Helferzuordnungen, RLS, Policies oder
 Grants. `supabase/seed.sql` enthält denselben Rollenstand für neue Projekte.
 Die Migration darf erst nach ausdrücklicher Freigabe remote angewendet werden.
+
+### Deckert Cup 2027
+
+V24.0.8.0 ergänzt die lokale, noch nicht produktiv freigegebene Migration:
+
+- `supabase/migrations/20261210000100_deckert_cup_events.sql`
+
+Sie legt Veranstaltungen, Begegnungen, Einsätze, Buchungen und optionale
+veranstaltungsbezogene Koordinationszugänge an. Der Deckert Cup wird mit
+112 Helferplätzen und 15 getrennten Kuchenzusagen vorbereitet. Öffentliche
+Clients erhalten nur die freigegebenen Kapazitäten und Bedingungen über
+RPCs. Namen und Kuchensorten bleiben durch RLS geschützt. Eintragen und
+Austragen erfolgen ausschließlich über transaktionale Funktionen mit einem
+lokal gespeicherten Geheimnachweis.
+
+Vor einer produktiven Anwendung müssen die im Abnahmebericht aufgeführten
+Vereinsangaben und die ursprüngliche Excel-Helferliste abgeglichen werden.
+Die Migration darf erst danach und nach ausdrücklicher Freigabe im richtigen
+Supabase-Projekt ausgeführt werden.
 
 ## 5. Excel-Importnamen einrichten
 

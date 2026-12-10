@@ -131,7 +131,7 @@ async function checkDatabase(apiUrl, publicKey, serviceKey) {
     }
     unwrap(await service.from('event_shifts').insert({
       id: draftId, event_id: loopbackEvent.id, date: timer.date, service: 'Automatischer interner Test',
-      capacity: 1, sort_order: 10000, release_status: 'draft'
+      starts_at: '09:00:00', capacity: 1, sort_order: 10000, release_status: 'draft'
     }))
     assert.equal((await create(attempt(draftId))).error?.code, 'P0001', 'F: interner Dienst')
 

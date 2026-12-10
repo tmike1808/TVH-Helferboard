@@ -1,5 +1,13 @@
 # Changelog
 
+## V24.0.8.2 – Deckert Cup stabilisieren
+
+- Jede Popcorn-Schicht ist mit einem bestätigten Erwachsenen ausreichend besetzt. Der zweite Platz bleibt buchbar. Beim Verkauf sind weiterhin zwei Personen einschließlich eines Erwachsenen erforderlich.
+- Der Browser speichert Auftrag und Austragenachweis vor dem Senden. Wiederholungen verwenden denselben Auftrag. Die Datenbank schützt den letzten freien Platz und reservierte Erwachsenenplätze transaktional.
+- Anwurfzeiten werden in der Veranstaltungsverwaltung durchgängig als Berliner Zeit eingegeben und angezeigt.
+- Der Übersichtskalender markiert den 16. Januar 2027 als „Cup“. Die Markierung öffnet die Veranstaltungsansicht direkt und bleibt bei gesetzten Spielfiltern sichtbar.
+- 296 automatisierte Tests, Build und mobile Browserprüfung abgeschlossen. Die vollständige Supabase-Abnahme steht aus. [Prüfbericht](reports/V24.0.8.2-Deckert-Cup-Stabilization.md)
+
 ## V24.0.8.1 – Opel Deckert Cup - Halbfinalturnier A
 
 - Kuchenabgabe im Verkaufsraum. Die Annahmeverantwortung entfällt.

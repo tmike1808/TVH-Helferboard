@@ -1,18 +1,16 @@
 import { execSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { copyFile, mkdir, readdir } from 'node:fs/promises'
 import { createClient } from '@supabase/supabase-js'
 
-const email = 'deckert-test@example.com'
-const password = 'Deckert-Lokal-2027!'
 const slug = 'deckert-cup'
 const auth = { persistSession: false, autoRefreshToken: false }
 const mode = process.argv[2]
 const previewDir = '.deckert-preview/supabase'
 
 function unwrap(result) {
-  if (result.error) throw new Error(result.error.message)
+  if (result.error) throw new Error(`Lokaler Supabase-Aufruf fehlgeschlagen (${result.error.code || 'Verbindung'}).`)
   return result.data
 }
 
@@ -35,25 +33,9 @@ async function preparePreviewProject() {
   ])
 }
 
-async function configureTestAccount(apiUrl, serviceKey) {
-  const service = createClient(apiUrl, serviceKey, { auth })
-  const event = unwrap(await service.from('events').select('id').eq('slug', slug).single())
-  const users = unwrap(await service.auth.admin.listUsers()).users
-  let user = users.find(account => account.email === email)
-  if (!user) {
-    user = unwrap(await service.auth.admin.createUser({
-      email, password, email_confirm: true
-    })).user
-  }
-  unwrap(await service.from('event_coordinators').upsert({
-    event_id: event.id, user_id: user.id
-  }))
-  return event
-}
-
-async function checkDatabase(apiUrl, publicKey) {
+async function checkDatabase(apiUrl, publicKey, serviceKey) {
   const publicClient = createClient(apiUrl, publicKey, { auth })
-  const coordinator = createClient(apiUrl, publicKey, { auth })
+  const service = createClient(apiUrl, serviceKey, { auth })
   const dashboard = async () => unwrap(await rpc(publicClient, 'get_event_dashboard', { p_slug: slug }))
   const initial = await dashboard()
   assert.equal(initial.event.name, 'Opel Deckert Cup - Halbfinalturnier A')
@@ -77,50 +59,122 @@ async function checkDatabase(apiUrl, publicKey) {
   assert(initial.shifts.some(s => s.service === 'Abbau' && s.minimum_staff === 5))
   assert(initial.shifts.some(s => s.is_cake && s.capacity === 15))
 
-  unwrap(await coordinator.auth.signInWithPassword({ email, password }))
-  const access = unwrap(await rpc(coordinator, 'get_dashboard_access'))
-  assert.equal(access.is_admin, false)
-  assert.deepEqual(access.event_slugs, [slug])
-  const bookings = await publicClient.from('event_bookings').select('helper_name')
-  assert(bookings.error || bookings.data.length === 0)
+  const [timer, replayShift, independentTimer] = initial.shifts.filter(s => s.service === 'Zeitnehmer' && s.booked_count === 0)
+  const independentSecretary = initial.shifts.find(s => s.service === 'Sekretär' && s.booked_count === 0)
+  const popcorns = initial.shifts.filter(s => s.service === 'Popcorn-Verkauf')
+  assert.equal(popcorns.length, 6)
+  assert(popcorns.every(s => s.capacity === 2 && s.minimum_staff === 1 && s.adult_slots === 1))
+  const popcorn = popcorns.find(s => s.booked_count === 0)
+  assert(timer && replayShift && independentTimer && independentSecretary && popcorn,
+    'Die Prüfung benötigt freie Beispieldienste.')
 
-  const shift = initial.shifts.find(s => s.service === 'Zeitnehmer' && Number(s.booked_count) === 0)
-  assert(shift, 'Der Test benötigt einen freien Zeitnehmerplatz.')
-  const attempts = [1, 2].map(number => ({
-    p_shift_id: shift.id,
-    p_helper_name: `Automatischer Test ${number}`,
-    p_slot_kind: 'general',
-    p_cake_variety: null,
-    p_adult_self_declared: false,
-    p_request_id: randomUUID(),
-    p_secret: randomUUID()
-  }))
-  const responses = await Promise.all(attempts.map(params => rpc(publicClient, 'create_event_booking', params)))
-  const successful = []
-  responses.forEach((result, index) => {
-    if (result.data?.booking_id) successful.push({ id: result.data.booking_id, proof: attempts[index].p_secret })
-  })
+  const ids = []
+  function attempt(shiftId, kind = 'general', adult = false) {
+    const id = randomUUID()
+    ids.push(id)
+    return {
+      p_shift_id: shiftId,
+      p_helper_name: 'Automatischer Test',
+      p_slot_kind: kind,
+      p_cake_variety: null,
+      p_adult_self_declared: adult,
+      p_request_id: id,
+      p_secret: randomBytes(32).toString('hex')
+    }
+  }
+  const create = (params, client = publicClient) => rpc(client, 'create_event_booking', params)
+  const secondVisitor = createClient(apiUrl, publicKey, { auth })
+  const race = (first, second) => Promise.all([create(first), create(second, secondVisitor)])
+  const bookingId = async result => unwrap(await result).booking_id
   const cancel = (id, proof) => rpc(publicClient, 'cancel_event_booking', {
     p_booking_id: id, p_secret: proof
   })
+  const own = (id, secret) => rpc(createClient(apiUrl, publicKey, { auth }), 'get_own_event_bookings', {
+    p_proofs: [{ id, secret }]
+  })
+  const loopbackEvent = unwrap(await service.from('events').select('id').eq('slug', slug).single())
+  const draftId = randomUUID()
 
   try {
-    assert.equal(successful.length, 1)
-    assert.equal(responses.find(result => result.error).error.code, 'P0001')
-    const [{ id, proof }] = successful
-    const retry = attempts.find(params => params.p_secret === proof)
-    assert.equal(unwrap(await rpc(publicClient, 'create_event_booking', retry)).booking_id, id)
+    const a = [attempt(timer.id), attempt(timer.id)]
+    const responses = await race(...a)
+    assert.equal(responses.filter(result => result.error?.code === 'P0001').length, 1)
+    const winner = a[responses.findIndex(result => result.data?.booking_id)]
+    assert(winner, 'A und G: Ein freigegebener Zeitnehmerplatz ohne Anwurfzeit ist buchbar.')
+    assert.equal(await bookingId(create(winner)), winner.p_request_id)
+    const { p_request_id: id, p_secret: proof } = winner
+    assert.equal((await create(attempt(timer.id))).error?.code, 'P0001', 'E: Schicht ist voll')
+
+    const pending = attempt(replayShift.id)
+    const replay = await race(pending, pending)
+    for (const result of replay) assert.equal(await bookingId(result), pending.p_request_id, 'B: gleicher Auftrag')
+    assert.equal((await dashboard()).shifts.find(s => s.id === replayShift.id).booked_count, 1)
+    assert.equal((await create({ ...pending, p_helper_name: 'Abweichender Testname' })).error?.code, '22023')
+    assert.equal((await create({ ...pending, p_secret: randomUUID() })).error?.code, '42501')
+
+    assert.equal((await create(attempt(popcorn.id, 'adult'))).error?.code, '22023', 'H: Selbstauskunft fehlt')
+    const adults = [attempt(popcorn.id, 'adult', true), attempt(popcorn.id, 'adult', true)]
+    const adultResults = await race(...adults)
+    assert.equal(adultResults.filter(result => result.error?.code === 'P0001').length, 1)
+    const adult = adults[adultResults.findIndex(result => result.data?.booking_id)]
+    assert(adult, 'C: Genau ein reservierter Erwachsenenplatz wird belegt.')
+    assert.equal((await dashboard()).shifts.find(s => s.id === popcorn.id).adult_booked, 1)
+    assert(await bookingId(create(attempt(popcorn.id))))
+    assert.equal(unwrap(await cancel(adult.p_request_id, adult.p_secret)).status, 'cancelled')
+    assert.equal((await dashboard()).shifts.find(s => s.id === popcorn.id).adult_booked, 0)
+    assert.equal((await create(attempt(popcorn.id))).error?.code, 'P0001', 'Der freie Erwachsenenplatz bleibt reserviert.')
+
+    const independent = [attempt(independentTimer.id), attempt(independentSecretary.id)]
+    const independentResults = await race(...independent)
+    for (const [index, result] of independentResults.entries()) {
+      assert.equal(await bookingId(result), independent[index].p_request_id, 'D: unterschiedliche Schichten')
+    }
+    unwrap(await service.from('event_shifts').insert({
+      id: draftId, event_id: loopbackEvent.id, date: timer.date, service: 'Automatischer interner Test',
+      capacity: 1, sort_order: 10000, release_status: 'draft'
+    }))
+    assert.equal((await create(attempt(draftId))).error?.code, 'P0001', 'F: interner Dienst')
+
+    const bookings = await publicClient.from('event_bookings').select('id').eq('id', id)
+    assert(bookings.error?.code === '42501' || bookings.data?.length === 0)
+    assert.equal(unwrap(await own(id, pending.p_secret)).length, 0)
     assert.equal((await cancel(id, null)).error?.code, '42501')
     assert.equal((await cancel(id, randomUUID())).error?.code, '42501')
-    const active = unwrap(await rpc(publicClient, 'get_own_event_bookings', {
-      p_proofs: [{ id, secret: proof }]
-    }))
-    assert.equal(active.length, 1)
-    assert.equal(unwrap(await cancel(id, proof)).status, 'cancelled')
+    assert.equal((await cancel(id, pending.p_secret)).error?.code, '42501')
+    assert.equal((await cancel(pending.p_request_id, proof)).error?.code, '42501')
+    assert.equal(unwrap(await own(id, proof)).length, 1, 'Eigener Eintrag ist im neuen Client sichtbar')
+    assert.equal(unwrap(await cancel(id, proof)).status, 'cancelled', 'Austragen nach Reload')
     assert.equal(unwrap(await cancel(id, proof)).status, 'already_cancelled')
-    assert.equal(Number((await dashboard()).shifts.find(s => s.id === shift.id).booked_count), 0)
+    assert.equal(unwrap(await create(winner)).status, 'cancelled')
+    assert.equal((await dashboard()).shifts.find(s => s.id === timer.id).booked_count, 0)
+
+    const lostResponse = attempt(timer.id)
+    await create(lostResponse)
+    assert.equal(unwrap(await own(lostResponse.p_request_id, lostResponse.p_secret)).length, 1,
+      'Wiederfinden mit zuvor gespeichertem Nachweis bei verworfener Antwort')
+    assert.equal(await bookingId(create(lostResponse)), lostResponse.p_request_id)
+    assert.equal(unwrap(await cancel(lostResponse.p_request_id, lostResponse.p_secret)).status, 'cancelled')
+
+    const email = process.env.DECKERT_TEST_EMAIL
+    const password = process.env.DECKERT_TEST_PASSWORD
+    const manager = createClient(apiUrl, publicKey, { auth })
+    if (!email || !password) {
+      throw new Error('RPC-Fälle A–H geprüft. Für die Auth-Abnahme DECKERT_TEST_EMAIL und DECKERT_TEST_PASSWORD eines vorhandenen lokalen Kontos bereitstellen.')
+    }
+    unwrap(await manager.auth.signInWithPassword({ email, password }))
+    const access = unwrap(await rpc(manager, 'get_dashboard_access'))
+    assert(access.is_admin || access.event_slugs.includes(slug))
+    const visible = unwrap(await manager.from('event_bookings').select('id').eq('id', pending.p_request_id))
+    assert.equal(visible.length, 1)
+    unwrap(await manager.auth.signOut({ scope: 'local' }))
+    const signedOut = await manager.from('event_bookings').select('id').eq('id', pending.p_request_id)
+    assert(signedOut.error?.code === '42501' || signedOut.data?.length === 0)
   } finally {
-    for (const { id, proof } of successful) unwrap(await cancel(id, proof))
+    if (ids.length) {
+      unwrap(await service.from('event_bookings').delete().eq('event_id', loopbackEvent.id).in('id', ids))
+      assert.equal(unwrap(await service.from('event_bookings').select('id').in('id', ids)).length, 0)
+    }
+    unwrap(await service.from('event_shifts').delete().eq('event_id', loopbackEvent.id).eq('id', draftId))
   }
   console.log('Datenbankprüfung bestanden: Freigaben, Koordination, Platzkonkurrenz und Austragen.')
 }
@@ -133,21 +187,22 @@ async function main() {
   if (mode !== '--check') execSync(`${cli} start`, { stdio: ['inherit', 'ignore', 'inherit'] })
   const status = JSON.parse(execSync(`${cli} status -o json`, { encoding: 'utf8' }))
   const apiUrl = new URL(status.API_URL)
-  if (apiUrl.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(apiUrl.hostname)) {
+  const database = new URL(status.DB_URL)
+  const localHosts = ['127.0.0.1', 'localhost', '[::1]']
+  if (apiUrl.protocol !== 'http:' || apiUrl.port !== '54321' || !localHosts.includes(apiUrl.hostname)
+      || database.port !== '54322' || !localHosts.includes(database.hostname)) {
     throw new Error('Das Vorschau-Skript benötigt eine lokal laufende Supabase-API.')
   }
   const publicKey = status.ANON_KEY || status.PUBLISHABLE_KEY
   const serviceKey = status.SERVICE_ROLE_KEY || status.SECRET_KEY
   if (!publicKey || !serviceKey) throw new Error('Die lokale Supabase CLI lieferte keine Testschlüssel.')
 
-  await configureTestAccount(apiUrl.href, serviceKey)
   if (mode === '--check') {
-    await checkDatabase(apiUrl.href, publicKey)
+    await checkDatabase(apiUrl.href, publicKey, serviceKey)
     return
   }
 
   console.log('Deckert-Cup-Testvorschau: http://localhost:5173/?event=deckert-cup')
-  console.log(`Lokales Koordinationskonto: ${email} / ${password}`)
   const vite = spawn(process.execPath, [
     'node_modules/vite/bin/vite.js', '--host', 'localhost', '--port', '5173', '--strictPort'
   ], {
@@ -166,6 +221,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error.message)
+  console.error(error.message.split('\n')[0])
   process.exitCode = 1
 })

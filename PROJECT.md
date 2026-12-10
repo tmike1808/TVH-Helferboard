@@ -1,5 +1,18 @@
 # TVH Helfer Dashboard
 
+## Aktueller Arbeitsstand vom 10. Dezember 2026
+
+V24.0.8.2 ist als lokaler Arbeitsstand auf V24.0.8.1 vorbereitet. Der Deckert
+Cup ist über `?event=deckert-cup` und die Markierung am 16. Januar 2027 im
+Übersichtskalender erreichbar. Der Kalendereintrag ist unabhängig von den
+Spielfiltern. Die Kennzahlen verwenden weiterhin reguläre Spiele. Der Arbeitsstand umfasst die
+Popcorn-Mindestbesetzung, eine wiederaufnehmbare Buchung mit Austragenachweis
+und die Speicherung der Anwurfzeiten in Berliner Zeit. Die vorhandene
+Veranstaltungsverwaltung behält ihre Zugriffsregeln. Die vollständige
+Supabase-Abnahme bleibt offen. [Prüfbericht](reports/V24.0.8.2-Deckert-Cup-Stabilization.md)
+
+## Historische Bestandsaufnahme
+
 Stand dieser Bestandsaufnahme: 28. September 2026. Grundlage ist der Commit
 `016108c` (`feat: add active ticket desk helper role`) sowie der noch nicht
 committete Arbeitsstand von V24.0.7.7.

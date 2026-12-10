@@ -315,6 +315,7 @@ as $$
               where booking.shift_id = shift.id
                 and booking.cancelled_at is null
                 and booking.slot_kind = 'adult'
+                and booking.adult_self_declared
             )
           ) order by shift.date, shift.sort_order
         )
@@ -361,12 +362,14 @@ as $$
       'created_at', booking.created_at
     ) order by booking.created_at
   ), '[]'::jsonb)
-  from proofs
-  join public.event_bookings as booking on booking.id = proofs.id
+  from public.event_bookings as booking
   where booking.cancelled_at is null
-    and booking.secret_hash = extensions.digest(
-      convert_to(proofs.secret, 'UTF8'),
-      'sha256'
+    and exists (
+      select 1 from proofs
+      where proofs.id = booking.id
+        and booking.secret_hash = extensions.digest(
+          convert_to(proofs.secret, 'UTF8'), 'sha256'
+        )
     );
 $$;
 
@@ -397,19 +400,30 @@ declare
   normalized_variety text := nullif(btrim(coalesce(p_cake_variety, '')), '');
   hashed_secret bytea;
 begin
-  if p_secret is null or char_length(p_secret) not between 24 and 200 then
+  if p_request_id is null or p_secret is null or char_length(p_secret) not between 24 and 200 then
     raise exception using errcode = '22023', message = 'Ungültiger Buchungsnachweis.';
   end if;
 
   hashed_secret := extensions.digest(convert_to(p_secret, 'UTF8'), 'sha256');
 
+  -- Gleiche Aufträge zuerst serialisieren. Der zweite Aufruf sieht danach
+  -- den bereits gespeicherten Auftrag, auch wenn die Schicht nun voll ist.
+  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
   select * into existing_booking
   from public.event_bookings
   where request_id = p_request_id;
 
   if found then
-    if existing_booking.secret_hash <> hashed_secret then
+    if existing_booking.secret_hash is distinct from hashed_secret then
       raise exception using errcode = '42501', message = 'Ungültiger Buchungsnachweis.';
+    end if;
+    if existing_booking.shift_id is distinct from p_shift_id
+      or existing_booking.helper_name is distinct from normalized_name
+      or existing_booking.slot_kind is distinct from p_slot_kind
+      or existing_booking.cake_variety is distinct from normalized_variety
+      or existing_booking.adult_self_declared is distinct from p_adult_self_declared
+    then
+      raise exception using errcode = '22023', message = 'Die Angaben passen nicht zum gespeicherten Buchungsauftrag.';
     end if;
     return jsonb_build_object(
       'booking_id', existing_booking.id,
@@ -435,6 +449,10 @@ begin
     raise exception using errcode = '22023', message = 'Bitte einen gültigen Namen eingeben.';
   end if;
 
+  if p_slot_kind is null or p_adult_self_declared is distinct from (p_slot_kind = 'adult') then
+    raise exception using errcode = '22023', message = 'Ungültige Platzart oder fehlende Volljährigkeitserklärung.';
+  end if;
+
   select count(*) into active_count
   from public.event_bookings
   where shift_id = target_shift.id and cancelled_at is null;
@@ -454,7 +472,7 @@ begin
     end if;
 
     if p_slot_kind = 'adult' then
-      if target_shift.adult_slots = 0 or not p_adult_self_declared then
+      if target_shift.adult_slots = 0 then
         raise exception using errcode = '22023', message = 'Der Erwachsenenplatz erfordert die Volljährigkeitsbestätigung.';
       end if;
       select count(*) into kind_count
@@ -466,9 +484,6 @@ begin
         raise exception using errcode = 'P0001', message = 'Der Erwachsenenplatz ist bereits vergeben.';
       end if;
     elsif p_slot_kind = 'general' then
-      if p_adult_self_declared then
-        raise exception using errcode = '22023', message = 'Ungültige Platzart.';
-      end if;
       select count(*) into kind_count
       from public.event_bookings
       where shift_id = target_shift.id
@@ -483,6 +498,7 @@ begin
   end if;
 
   insert into public.event_bookings (
+    id,
     event_id,
     shift_id,
     helper_name,
@@ -492,12 +508,13 @@ begin
     request_id,
     secret_hash
   ) values (
+    p_request_id,
     target_shift.event_id,
     target_shift.id,
     normalized_name,
     p_slot_kind,
     normalized_variety,
-    p_slot_kind = 'adult' and p_adult_self_declared,
+    p_adult_self_declared,
     p_request_id,
     hashed_secret
   ) returning id into new_booking_id;
@@ -581,12 +598,12 @@ with shift_data(service, starts_at, ends_at, capacity, minimum_staff,
     ('Verkauf', time '14:00', time '15:30', 3, 2, true, 1, 'Ab D-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 13),
     ('Verkauf', time '15:30', time '17:00', 3, 2, true, 1, 'Ab D-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 14),
     ('Verkauf', time '17:00', time '18:00', 3, 2, true, 1, 'Ab D-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 15),
-    ('Popcorn-Verkauf', time '10:00', time '11:30', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 20),
-    ('Popcorn-Verkauf', time '11:30', time '13:00', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 21),
-    ('Popcorn-Verkauf', time '13:00', time '14:30', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 22),
-    ('Popcorn-Verkauf', time '14:30', time '16:00', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 23),
-    ('Popcorn-Verkauf', time '16:00', time '17:30', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 24),
-    ('Popcorn-Verkauf', time '17:30', time '18:00', 2, 2, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 25),
+    ('Popcorn-Verkauf', time '10:00', time '11:30', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 20),
+    ('Popcorn-Verkauf', time '11:30', time '13:00', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 21),
+    ('Popcorn-Verkauf', time '13:00', time '14:30', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 22),
+    ('Popcorn-Verkauf', time '14:30', time '16:00', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 23),
+    ('Popcorn-Verkauf', time '16:00', time '17:30', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 24),
+    ('Popcorn-Verkauf', time '17:30', time '18:00', 2, 1, true, 1, 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.', 25),
     ('Eintritt/Kasse', time '09:00', time '10:00', 2, 2, true, 0, null, 30),
     ('Eintritt/Kasse', time '10:00', time '11:00', 2, 2, true, 0, null, 31),
     ('Eintritt/Kasse', time '11:00', time '12:00', 2, 2, true, 0, null, 32),

@@ -159,12 +159,12 @@ export default function App() {
     }
   }, [filterSignature])
 
-  function navigate(page) {
+  function navigate(page, requestedEventSlug) {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href)
 
       if (page === 'event') {
-        const nextSlug = eventSlug || DECKERT_CUP_SLUG
+        const nextSlug = requestedEventSlug || eventSlug || DECKERT_CUP_SLUG
         setEventSlug(nextSlug)
         url.searchParams.set('event', nextSlug)
         url.searchParams.delete('game')
@@ -251,7 +251,7 @@ export default function App() {
 
             <FilterBar />
 
-            <MatchdayCalendar />
+            <MatchdayCalendar onOpenEvent={slug => navigate('event', slug)} />
 
             {dashboardLoadComplete && directLinkGameId && !targetGame && (
               <div

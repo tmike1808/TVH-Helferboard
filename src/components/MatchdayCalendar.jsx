@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CALENDAR_EVENTS } from '../domain/calendarEvents'
 import { useDashboardStore } from '../store/useDashboardStore'
 import {
   createCalendarMonth,
+  followCalendarEventLink,
   formatCalendarDate,
   formatCalendarMonth,
   getBerlinDateKey,
+  getCalendarEventHref,
   getCurrentCalendarMonth,
   getInitialCalendarMonth,
   getSelectedCalendarDates,
@@ -13,7 +16,7 @@ import {
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 
-export default function MatchdayCalendar() {
+export default function MatchdayCalendar({ onOpenEvent }) {
   const {
     games,
     teams,
@@ -70,7 +73,7 @@ export default function MatchdayCalendar() {
   }, [matchdayGroups, selectedMatchdayIds])
 
   const monthCells = useMemo(
-    () => createCalendarMonth(visibleMonth, matchdayGroups),
+    () => createCalendarMonth(visibleMonth, matchdayGroups, CALENDAR_EVENTS),
     [matchdayGroups, visibleMonth]
   )
   const monthWeeks = useMemo(
@@ -187,7 +190,7 @@ export default function MatchdayCalendar() {
                 const isToday = cell.dateKey === today
                 const isSelected = selectedDates.has(cell.dateKey)
 
-                if (!cell.matchday) {
+                if (!cell.matchday && !cell.event) {
                   return (
                     <div
                       key={cell.key}
@@ -206,31 +209,40 @@ export default function MatchdayCalendar() {
                   )
                 }
 
-                const gameCount = cell.matchday.games.length
-                const accessibleLabel = [
-                  formatCalendarDate(cell.dateKey),
-                  `Spieltag ${cell.matchday.label}`,
-                  `${gameCount} ${gameCount === 1 ? 'Spiel' : 'Spiele'}`
-                ].join(', ')
+                const dateLabel = formatCalendarDate(cell.dateKey)
+                const gameCount = cell.matchday?.games.length
 
                 return (
                   <div key={cell.key} role="gridcell">
-                    <button
-                      type="button"
-                      onClick={() => selectCalendarMatchday(cell.matchday.id)}
-                      aria-label={accessibleLabel}
-                      aria-pressed={isSelected}
-                      aria-current={isToday ? 'date' : undefined}
-                      className={`flex min-h-10 w-full items-center justify-center rounded-xl border text-sm font-black outline-none transition focus-visible:ring-2 focus-visible:ring-[#8B1E2D] focus-visible:ring-offset-2 ${
-                        isSelected
-                          ? 'border-[#8B1E2D] bg-[#8B1E2D] text-white shadow-sm'
-                          : 'border-[#8B1E2D] bg-rose-50 text-[#8B1E2D] hover:bg-rose-100'
-                      } ${
-                        isToday ? 'ring-1 ring-slate-500 ring-offset-1' : ''
-                      }`}
-                    >
-                      {cell.day}
-                    </button>
+                    {cell.matchday && (
+                      <button
+                        type="button"
+                        onClick={() => selectCalendarMatchday(cell.matchday.id)}
+                        aria-label={`${dateLabel}, Spieltag ${cell.matchday.label}, ${gameCount} ${gameCount === 1 ? 'Spiel' : 'Spiele'}`}
+                        aria-pressed={isSelected}
+                        aria-current={isToday ? 'date' : undefined}
+                        className={`flex min-h-10 w-full items-center justify-center rounded-xl border text-sm font-black outline-none transition focus-visible:ring-2 focus-visible:ring-[#8B1E2D] focus-visible:ring-offset-2 ${
+                          isSelected
+                            ? 'border-[#8B1E2D] bg-[#8B1E2D] text-white shadow-sm'
+                            : 'border-[#8B1E2D] bg-rose-50 text-[#8B1E2D] hover:bg-rose-100'
+                        } ${isToday ? 'ring-1 ring-slate-500 ring-offset-1' : ''}`}
+                      >
+                        {cell.day}
+                      </button>
+                    )}
+                    {cell.event && (
+                      <a
+                        href={getCalendarEventHref(cell.event.slug)}
+                        onClick={click => followCalendarEventLink(click, cell.event.slug, onOpenEvent)}
+                        title={`${cell.event.label} öffnen`}
+                        aria-label={`${dateLabel}, ${cell.event.label} öffnen`}
+                        aria-current={isToday && !cell.matchday ? 'date' : undefined}
+                        className={`flex min-h-10 flex-col items-center justify-center rounded-xl border border-sky-700 bg-sky-50 text-sm font-black leading-none text-sky-900 outline-none hover:bg-sky-100 focus-visible:ring-2 focus-visible:ring-[#8B1E2D] focus-visible:ring-offset-2 ${cell.matchday ? 'mt-1' : ''} ${isToday ? 'ring-1 ring-slate-500 ring-offset-1' : ''}`}
+                      >
+                        <span>{cell.day}</span>
+                        <span className="text-[10px]">{cell.event.shortLabel}</span>
+                      </a>
+                    )}
                   </div>
                 )
               })}

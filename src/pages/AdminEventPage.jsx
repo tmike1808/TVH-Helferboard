@@ -7,7 +7,7 @@ import {
   updateManagedMatch,
   updateManagedShift
 } from '../services/eventService'
-import { formatEventDate, toDateTimeLocal } from '../utils/eventFormatting'
+import { formatEventDate, parseBerlinDateTimeLocal, toDateTimeLocal } from '../utils/eventFormatting'
 
 export default function AdminEventPage() {
   const [bundle, setBundle] = useState(null)
@@ -23,8 +23,7 @@ export default function AdminEventPage() {
   useEffect(() => {
     let active = true
     load()
-      .catch(loadError => {
-        console.error('Veranstaltung konnte nicht geladen werden.', loadError)
+      .catch(() => {
         if (active) setError('Die Veranstaltungsdaten konnten nicht geladen werden.')
       })
       .finally(() => {
@@ -40,9 +39,8 @@ export default function AdminEventPage() {
       await action()
       await load()
       setMessage(successMessage)
-    } catch (updateError) {
-      console.error('Veranstaltungsänderung fehlgeschlagen.', updateError)
-      setError(updateError?.message || 'Die Änderung konnte nicht gespeichert werden.')
+    } catch {
+      setError('Die Änderung konnte nicht gespeichert werden. Bitte prüfe die Eingaben und die Freigabe.')
     }
   }
 
@@ -133,13 +131,20 @@ function MatchEditor({ match, onSave }) {
   const [startTime, setStartTime] = useState(toDateTimeLocal(match.start_time))
   const [releaseStatus, setReleaseStatus] = useState(match.release_status)
   const [saving, setSaving] = useState(false)
+  const [timeError, setTimeError] = useState('')
 
   async function submit(event) {
     event.preventDefault()
+    setTimeError('')
+    const start = startTime ? parseBerlinDateTimeLocal(startTime) : null
+    if (startTime && !start) {
+      setTimeError('Diese Uhrzeit ist in Berlin ungültig oder mehrdeutig. Bitte wähle eine andere Uhrzeit.')
+      return
+    }
     setSaving(true)
     try {
       await onSave(match.id, {
-        start_time: startTime ? new Date(startTime).toISOString() : null,
+        start_time: start,
         release_status: releaseStatus
       })
     } finally {
@@ -151,7 +156,8 @@ function MatchEditor({ match, onSave }) {
     <form onSubmit={submit} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <h3 className="font-black">{match.label}</h3>
       <div className="mt-4 space-y-3">
-        <label className="block text-sm font-bold text-slate-700">Anwurfzeit<input type="datetime-local" required={releaseStatus === 'released'} value={startTime} onChange={event => setStartTime(event.target.value)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-3 font-normal" /></label>
+        <label className="block text-sm font-bold text-slate-700">Anwurfzeit (Berliner Zeit)<input type="datetime-local" required={releaseStatus === 'released'} value={startTime} onChange={event => { setStartTime(event.target.value); setTimeError('') }} aria-invalid={Boolean(timeError)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-3 font-normal" /></label>
+        {timeError && <p className="text-sm font-bold text-red-700" role="alert">{timeError}</p>}
         <StatusSelect value={releaseStatus} onChange={setReleaseStatus} allowPlaceholder />
       </div>
       <SaveButton saving={saving} />

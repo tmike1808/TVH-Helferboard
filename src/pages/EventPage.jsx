@@ -3,6 +3,7 @@ import { ArrowLeft, CakeSlice, ChevronDown, Users } from 'lucide-react'
 import MultiSelectFilter from '../components/MultiSelectFilter'
 import Topbar from '../components/Topbar'
 import { DECKERT_CUP_DATES, DECKERT_CUP_SLUG } from '../domain/deckertCup'
+import { readPendingEventBooking } from '../services/eventBookingProofs'
 import {
   cancelEventBooking,
   createEventBooking,
@@ -17,32 +18,29 @@ import {
 import { filterEventGroups, groupEventShifts } from '../utils/eventGroups'
 import { getEventStaffingStatus } from '../utils/staffingStatus'
 
-function getErrorMessage(error, fallback) {
-  const message = error?.message ?? ''
-  if (/last|letzte|vergeben|capacity|Platz/i.test(message)) {
-    return 'Dieser Platz wurde gerade vergeben. Der Stand wurde aktualisiert.'
-  }
-  return fallback
-}
-
 export default function EventPage({ slug, onBack }) {
   const [dashboard, setDashboard] = useState(null)
   const [ownBookings, setOwnBookings] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [bookingWarning, setBookingWarning] = useState('')
   const [selectedServices, setSelectedServices] = useState([])
+  const latestLoad = useRef(0)
 
   const load = useCallback(async () => {
+    const request = ++latestLoad.current
     setError('')
-    const eventData = await getPublicEvent(slug)
-    setDashboard(eventData)
-
-    try {
-      setOwnBookings(await getOwnEventBookings(slug))
-    } catch (ownError) {
-      console.error('Eigene Einträge konnten nicht geladen werden.', ownError)
-      setOwnBookings([])
-    }
+    const [eventData, bookings] = await Promise.allSettled([
+      getPublicEvent(slug),
+      getOwnEventBookings(slug)
+    ])
+    if (request !== latestLoad.current) return null
+    if (eventData.status === 'fulfilled') setDashboard(eventData.value)
+    if (bookings.status === 'fulfilled') setOwnBookings(bookings.value)
+    const complete = eventData.status === 'fulfilled' && bookings.status === 'fulfilled'
+    setBookingWarning(complete ? '' : 'Der Stand konnte nicht vollständig geladen werden. Bitte lade die Seite erneut.')
+    if (eventData.status === 'rejected') throw eventData.reason
+    return bookings.status === 'fulfilled' ? bookings.value : null
   }, [slug])
 
   useEffect(() => {
@@ -50,8 +48,7 @@ export default function EventPage({ slug, onBack }) {
     setLoading(true)
 
     load()
-      .catch(loadError => {
-        console.error('Veranstaltung konnte nicht geladen werden.', loadError)
+      .catch(() => {
         if (active) setError('Die Veranstaltung konnte nicht geladen werden.')
       })
       .finally(() => {
@@ -125,6 +122,10 @@ export default function EventPage({ slug, onBack }) {
         title={event.name}
         subtitle="Helferplätze und Kuchenspenden direkt im Dashboard"
       />
+
+      {bookingWarning && (
+        <p className="mb-4 rounded-2xl bg-amber-50 p-4 text-amber-950" role="status">{bookingWarning}</p>
+      )}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <SummaryCard icon={<Users />} label="Freie Helferplätze" value={freeHelperPlaces} />
@@ -298,6 +299,7 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
   const [adultSelfDeclared, setAdultSelfDeclared] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const [feedback, setFeedback] = useState('')
   const submitLockRef = useRef(false)
 
   useEffect(() => {
@@ -315,59 +317,76 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
     timeLabel = cakeDropoffTime || 'Abgabezeit wird noch bekanntgegeben'
   }
   const Heading = inMatch ? 'h4' : 'h3'
-  const { minimumStaff, ready } = getEventStaffingStatus(shift)
-  async function submit(event) {
-    event.preventDefault()
-    if (submitLockRef.current || remaining === 0) return
+  const { minimumStaff, ready, missingAdult } = getEventStaffingStatus(shift)
+  const pending = readPendingEventBooking(slug, shift.id)
+  const retryPending = pending && !ownBookings.some(booking => booking.id === pending.id)
 
-    if (slotKind === 'adult' && !adultSelfDeclared) {
-      setMessage('Bitte die Volljährigkeit bestätigen.')
-      return
-    }
-
+  async function book(payload) {
+    if (submitLockRef.current || (!retryPending && remaining === 0)) return
     submitLockRef.current = true
     setSaving(true)
     setMessage('')
+    setFeedback('')
 
     try {
-      await createEventBooking(slug, {
-        shiftId: shift.id,
-        helperName: name.trim(),
-        slotKind,
-        cakeVariety: cakeVariety.trim(),
-        adultSelfDeclared: slotKind === 'adult' && adultSelfDeclared
-      })
+      await createEventBooking(slug, shift.id, payload)
       setName('')
       setCakeVariety('')
       setAdultSelfDeclared(false)
-      await onChanged()
-    } catch (error) {
-      console.error('Eintrag konnte nicht gespeichert werden.', error)
-      setMessage(getErrorMessage(error, 'Der Eintrag konnte nicht gespeichert werden.'))
+      setFeedback('Dein Eintrag wurde gespeichert.')
       await onChanged().catch(() => undefined)
+    } catch (error) {
+      const currentPending = readPendingEventBooking(slug, shift.id)
+      const refreshed = await onChanged().catch(() => null)
+      if (currentPending && refreshed?.some(booking => booking.id === currentPending.id)) {
+        setName('')
+        setCakeVariety('')
+        setAdultSelfDeclared(false)
+        setFeedback('Dein Eintrag wurde gespeichert.')
+      } else {
+        setMessage(error?.message || 'Der Eintrag konnte nicht gespeichert werden.')
+      }
     } finally {
       submitLockRef.current = false
       setSaving(false)
     }
   }
 
+  function submit(event) {
+    event.preventDefault()
+    if (slotKind === 'adult' && !adultSelfDeclared) {
+      setMessage('Bitte die Volljährigkeit bestätigen.')
+      return
+    }
+
+    return book({
+      helperName: name.trim(),
+      slotKind,
+      cakeVariety: cakeVariety.trim(),
+      adultSelfDeclared: slotKind === 'adult' && adultSelfDeclared
+    })
+  }
+
   async function remove(bookingId) {
-    if (saving) return
+    if (submitLockRef.current) return
+    submitLockRef.current = true
     setSaving(true)
     setMessage('')
+    setFeedback('')
     try {
       await cancelEventBooking(slug, bookingId)
-      await onChanged()
-    } catch (error) {
-      console.error('Eintrag konnte nicht ausgetragen werden.', error)
-      setMessage('Der Eintrag konnte nicht ausgetragen werden.')
+      setFeedback('Dein Eintrag wurde ausgetragen.')
+    } catch {
+      setMessage('Die Abmeldung konnte nicht bestätigt werden. Bitte versuche es erneut.')
     } finally {
+      await onChanged().catch(() => undefined)
+      submitLockRef.current = false
       setSaving(false)
     }
   }
 
   return (
-    <article className={`rounded-3xl border p-5 shadow-sm ${ready
+    <article className={`min-w-0 rounded-3xl border p-5 shadow-sm ${ready
       ? 'border-emerald-300 bg-emerald-50'
       : 'border-slate-200 bg-white'}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -388,6 +407,8 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
           ? ' · Mindestbesetzung erreicht'
           : ` · Minimum: ${minimumStaff}`)}
         {showOpenMinimum && !shift.is_cake && minimumStaff === 0 && ' · Mindestbesetzung noch offen'}
+        {minimumStaff > 0 && Number(shift.booked_count) >= minimumStaff
+          && missingAdult && ' · Der Erwachsenenplatz fehlt noch.'}
       </div>
 
       {ownBookings.length > 0 && (
@@ -400,17 +421,29 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
                   {booking.cake_variety || (booking.slot_kind === 'adult' ? 'Erwachsenenplatz' : 'Eigener Eintrag')}
                 </div>
               </div>
-              <button type="button" disabled={saving} onClick={() => remove(booking.id)} aria-label={`${booking.helper_name} austragen`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-2xl font-bold text-white hover:bg-red-700 disabled:bg-slate-400">×</button>
+              <button type="button" disabled={saving} onClick={() => remove(booking.id)} aria-label={`${booking.helper_name} austragen`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-600 text-2xl font-bold text-white hover:bg-red-700 disabled:bg-slate-400">×</button>
             </div>
           ))}
         </div>
       )}
 
-      {remaining > 0 && (
+      {retryPending && (
+        <div className="mt-4 space-y-3">
+          <p className="text-sm text-slate-700" role="status">
+            Für diesen Dienst liegt ein unbestätigter Auftrag in diesem Browser vor.
+          </p>
+          <button type="button" disabled={saving} onClick={() => book()}
+            className="min-h-12 w-full rounded-xl border border-slate-400 px-4 font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-70">
+            {saving ? 'Wird geprüft …' : 'Eintrag erneut versuchen'}
+          </button>
+        </div>
+      )}
+
+      {remaining > 0 && !retryPending && (
         <form onSubmit={submit} className="mt-4 space-y-3">
           <label className="block text-sm font-bold text-slate-700">
             Name
-            <input required maxLength={100} value={name} onChange={event => setName(event.target.value)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-4 font-normal" />
+            <input required maxLength={100} value={name} onChange={event => setName(event.target.value)} className="mt-1 h-12 w-full min-w-0 rounded-xl border border-slate-300 px-4 font-normal" />
           </label>
 
           {shift.is_cake && (
@@ -432,7 +465,7 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
 
           {slotKind === 'adult' && (
             <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 font-bold text-amber-950">
-              <input type="checkbox" checked={adultSelfDeclared} onChange={event => setAdultSelfDeclared(event.target.checked)} className="mt-1 h-5 w-5" />
+              <input type="checkbox" checked={adultSelfDeclared} onChange={event => setAdultSelfDeclared(event.target.checked)} className="mt-1 h-5 w-5 shrink-0" />
               Ich bin volljährig
             </label>
           )}
@@ -444,6 +477,7 @@ function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownB
       )}
 
       {message && <p className="mt-3 text-sm font-bold text-red-700" role="alert">{message}</p>}
+      {feedback && <p className="mt-3 text-sm font-bold text-emerald-900" role="status">{feedback}</p>}
     </article>
   )
 }

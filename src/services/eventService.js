@@ -3,14 +3,13 @@ import {
   findEventBookingProof,
   readEventBookingProofs,
   removeEventBookingProof,
-  saveEventBookingProof
+  settleEventBookingProof
 } from './eventBookingProofs'
+import { createEventBookingSubmitter } from './eventBookingRequests'
 
-function createSecret() {
-  const values = new Uint32Array(8)
-  crypto.getRandomValues(values)
-  return [...values].map(value => value.toString(16).padStart(8, '0')).join('')
-}
+export const createEventBooking = createEventBookingSubmitter(
+  async (name, args) => supabase.rpc(name, args)
+)
 
 function assertNoError(error) {
   if (error) throw error
@@ -32,34 +31,9 @@ export async function getOwnEventBookings(slug) {
     p_proofs: proofs
   })
   assertNoError(error)
-  return data ?? []
-}
-
-export async function createEventBooking(slug, payload) {
-  const secret = createSecret()
-  const requestId = crypto.randomUUID()
-  const { data, error } = await supabase.rpc('create_event_booking', {
-    p_shift_id: payload.shiftId,
-    p_helper_name: payload.helperName,
-    p_slot_kind: payload.slotKind,
-    p_cake_variety: payload.cakeVariety || null,
-    p_adult_self_declared: Boolean(payload.adultSelfDeclared),
-    p_request_id: requestId,
-    p_secret: secret
-  })
-  assertNoError(error)
-
-  if (!data?.booking_id) {
-    throw new Error('Die Buchung wurde nicht bestätigt.')
-  }
-
-  if (!saveEventBookingProof(slug, { id: data.booking_id, secret })) {
-    throw new Error(
-      'Die Buchung wurde gespeichert, aber der Austragenachweis konnte nicht im Browser abgelegt werden.'
-    )
-  }
-
-  return data
+  const bookings = data ?? []
+  bookings.forEach(booking => settleEventBookingProof(slug, booking.id))
+  return bookings
 }
 
 export async function cancelEventBooking(slug, bookingId) {
@@ -73,6 +47,9 @@ export async function cancelEventBooking(slug, bookingId) {
     p_secret: proof.secret
   })
   assertNoError(error)
+  if (data?.booking_id !== bookingId || !['cancelled', 'already_cancelled'].includes(data.status)) {
+    throw new Error('Das Austragen konnte nicht bestätigt werden. Bitte versuche es erneut.')
+  }
   removeEventBookingProof(slug, bookingId)
   return data
 }
@@ -88,7 +65,8 @@ export async function getManagedEventBundle(slug) {
   const [matchesResult, shiftsResult, bookingsResult] = await Promise.all([
     supabase.from('event_matches').select('*').eq('event_id', event.id).order('sort_order'),
     supabase.from('event_shifts').select('*').eq('event_id', event.id).order('date').order('sort_order'),
-    supabase.from('event_bookings').select('*').eq('event_id', event.id).is('cancelled_at', null).order('created_at')
+    supabase.from('event_bookings').select('id,shift_id,helper_name,slot_kind,cake_variety,created_at')
+      .eq('event_id', event.id).is('cancelled_at', null).order('created_at')
   ])
 
   assertNoError(matchesResult.error)

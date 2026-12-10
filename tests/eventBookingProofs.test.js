@@ -10,8 +10,11 @@ import {
 function createStorage() {
   const values = new Map()
   return {
+    get length() { return values.size },
+    key: index => [...values.keys()][index] ?? null,
     getItem: key => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, value)
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key)
   }
 }
 
@@ -38,5 +41,13 @@ test('individual cake or helper proof can be removed without touching another', 
 test('corrupt local storage does not expose or invent a proof', () => {
   const storage = createStorage()
   storage.setItem('tvh:event-bookings:v1:deckert-cup', '{broken')
+  assert.deepEqual(readEventBookingProofs('deckert-cup', storage), [])
+})
+
+test('legacy booking proofs stay usable and can be removed', () => {
+  const storage = createStorage()
+  storage.setItem('tvh:event-bookings:v1:deckert-cup', JSON.stringify([{ id: 'legacy', secret: 'private' }]))
+  assert.deepEqual(findEventBookingProof('deckert-cup', 'legacy', storage), { id: 'legacy', secret: 'private' })
+  assert.equal(removeEventBookingProof('deckert-cup', 'legacy', storage), true)
   assert.deepEqual(readEventBookingProofs('deckert-cup', storage), [])
 })

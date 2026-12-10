@@ -47,7 +47,7 @@ export function getCurrentCalendarMonth(now = new Date()) {
   return getBerlinDateKey(now).slice(0, 7)
 }
 
-export function createCalendarMonth(monthKey, matchdayGroups) {
+export function createCalendarMonth(monthKey, matchdayGroups, events = []) {
   const month = parseMonthKey(monthKey)
 
   if (!month) {
@@ -60,6 +60,7 @@ export function createCalendarMonth(monthKey, matchdayGroups) {
   const leadingEmptyDays = (new Date(firstDay).getUTCDay() + 6) % 7
   const totalCells = Math.ceil((leadingEmptyDays + daysInMonth) / 7) * 7
   const matchdaysByDate = getMatchdayByDate(matchdayGroups)
+  const eventsByDate = new Map(events.map(event => [event.date, event]))
 
   return Array.from({ length: totalCells }, (_, index) => {
     const day = index - leadingEmptyDays + 1
@@ -69,7 +70,8 @@ export function createCalendarMonth(monthKey, matchdayGroups) {
         key: `empty-${index}`,
         dateKey: null,
         day: null,
-        matchday: null
+        matchday: null,
+        event: null
       }
     }
 
@@ -79,9 +81,23 @@ export function createCalendarMonth(monthKey, matchdayGroups) {
       key: dateKey,
       dateKey,
       day,
-      matchday: matchdaysByDate.get(dateKey) ?? null
+      matchday: matchdaysByDate.get(dateKey) ?? null,
+      event: eventsByDate.get(dateKey) ?? null
     }
   })
+}
+
+export function getCalendarEventHref(slug) {
+  return `?${new URLSearchParams({ event: slug })}`
+}
+
+export function followCalendarEventLink(click, slug, openEvent) {
+  if (click.defaultPrevented || click.button !== 0
+    || click.altKey || click.ctrlKey || click.metaKey || click.shiftKey) {
+    return
+  }
+  click.preventDefault()
+  openEvent(slug)
 }
 
 export function getMatchdayByDate(matchdayGroups) {

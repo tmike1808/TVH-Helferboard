@@ -42,6 +42,8 @@ test('sale and popcorn reserve exactly one adult place per shift', () => {
   ))
   assert.equal(adultShifts.length, 12)
   adultShifts.forEach(shift => assert.equal(shift.adultSlots, 1))
+  assert(adultShifts.filter(shift => shift.service === 'Popcorn-Verkauf')
+    .every(shift => shift.capacity === 2 && shift.minimumStaff === 1))
 })
 
 test('Deckert Cup confirms cash-desk minimums by shift and two stewards per shift', () => {
@@ -55,7 +57,7 @@ test('Deckert Cup confirms cash-desk minimums by shift and two stewards per shif
 
 test('a shift is ready at its confirmed minimum and when its adult requirement is met', () => {
   const shift = { minimum_confirmed: true, minimum_staff: 2, booked_count: 1 }
-  assert.deepEqual(getEventStaffingStatus(shift), { minimumStaff: 2, ready: false })
+  assert.deepEqual(getEventStaffingStatus(shift), { minimumStaff: 2, ready: false, missingAdult: false })
   assert.equal(getEventStaffingStatus({ ...shift, booked_count: 2 }).ready, true)
   assert.equal(getEventStaffingStatus({ ...shift, minimum_staff: 1 }).ready, true)
   assert.equal(getEventStaffingStatus({ ...shift, minimum_staff: null }).ready, false)
@@ -65,6 +67,39 @@ test('a shift is ready at its confirmed minimum and when its adult requirement i
   assert.equal(getEventStaffingStatus({ ...adultShift, adult_booked: 0 }).ready, false)
   assert.equal(getEventStaffingStatus({ ...adultShift, adult_booked: 1 }).ready, true)
 })
+
+const staffingCases = [
+  ['Popcorn-Verkauf', 2, 1, [
+    [0, 0, false], [0, 1, false], [1, 0, true], [1, 1, true], [0, 2, false]
+  ]],
+  ['Verkauf', 3, 2, [
+    [0, 0, false], [0, 1, false], [0, 2, false], [1, 0, false], [1, 1, true], [1, 2, true]
+  ]]
+]
+
+for (const [service, capacity, minimum, cases] of staffingCases) {
+  test(`${service}: ganze Statusmatrix einschließlich Austragen und freier Plätze`, () => {
+    const seed = DECKERT_CUP_TOURNAMENT_SHIFTS.find(shift => shift.service === service)
+    assert.equal(seed.capacity, capacity)
+    assert.equal(seed.minimumStaff, minimum)
+    for (const [adults, others, ready] of cases) {
+      const shift = {
+        capacity, minimum_confirmed: true, minimum_staff: minimum,
+        adult_slots: seed.adultSlots, adult_booked: adults, booked_count: adults + others
+      }
+      const status = getEventStaffingStatus(shift)
+      assert.equal(status.ready, ready, `${adults} Erwachsene, ${others} weitere Helfer`)
+      assert.equal(status.missingAdult, adults === 0)
+      if (ready) {
+        const afterCancellation = { ...shift, adult_booked: 0, booked_count: shift.booked_count - 1 }
+        assert.equal(getEventStaffingStatus(afterCancellation).ready, false)
+      }
+    }
+    const atMinimum = { minimum_confirmed: true, minimum_staff: minimum, adult_slots: 1, adult_booked: 1, booked_count: minimum }
+    assert.equal(getEventStaffingStatus(atMinimum).ready, true)
+    assert.equal(capacity - atMinimum.booked_count, 1)
+  })
+}
 
 test('Friday setup has minimum 4, Saturday setup starts at 08:30 and Saturday teardown has minimum 5', () => {
   const setupAndTeardown = DECKERT_CUP_TOURNAMENT_SHIFTS.filter(shift => (
@@ -93,6 +128,7 @@ test('migration protects the last place and cancellation proof server-side', asy
   )
 
   assert.match(migration, /for update of shift/i)
+  assert.match(migration, /pg_advisory_xact_lock\(hashtextextended\(p_request_id::text, 0\)\)/i)
   assert.match(migration, /active_count >= target_shift\.capacity/i)
   assert.match(migration, /request_id uuid not null unique/i)
   assert.match(migration, /secret_hash bytea not null/i)

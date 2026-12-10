@@ -44,7 +44,7 @@ export const DECKERT_CUP_TOURNAMENT_SHIFTS = Object.freeze([
     service: 'Popcorn-Verkauf',
     boundaries: popcornBoundaries,
     capacity: 2,
-    minimumStaff: 2,
+    minimumStaff: 1,
     minimumConfirmed: true,
     adultSlots: 1,
     participation: 'Ab E-Jugend. Der Erwachsenenplatz erfordert die Bestätigung „Ich bin volljährig“.'

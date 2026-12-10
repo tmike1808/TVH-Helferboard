@@ -82,17 +82,28 @@ Die Migration darf erst nach ausdrücklicher Freigabe remote angewendet werden.
 
 ### Deckert Cup 2027
 
-V24.0.8.0 ergänzt die lokale, noch nicht produktiv freigegebene Migration:
+Die lokale, noch nicht produktiv freigegebene Migration liegt hier:
 
 - `supabase/migrations/20261210000100_deckert_cup_events.sql`
 
 Sie legt Veranstaltungen, Begegnungen, Einsätze, Buchungen und optionale
 veranstaltungsbezogene Koordinationszugänge an. Der Deckert Cup wird mit
-112 Helferplätzen und 15 getrennten Kuchenzusagen vorbereitet. Öffentliche
+110 Helferplätzen und 15 getrennten Kuchenzusagen vorbereitet. Öffentliche
 Clients erhalten nur die freigegebenen Kapazitäten und Bedingungen über
 RPCs. Namen und Kuchensorten bleiben durch RLS geschützt. Eintragen und
 Austragen erfolgen ausschließlich über transaktionale Funktionen mit einem
-lokal gespeicherten Geheimnachweis.
+vor dem Senden im Browser gespeicherten Geheimnachweis. Serverseitig liegt
+der SHA-256-Hash des Nachweises.
+
+Für die vollständige lokale Vorschau Docker Desktop starten und
+`npm run dev:deckert` ausführen. Das Skript arbeitet im isolierten Projekt
+`.deckert-preview/` und bindet Vite auf Port 5173. API und Postgres verwenden
+die lokalen Ports 54321 und 54322. Für `npm run test:deckert` in einem
+zweiten Terminal die Umgebungsvariablen `DECKERT_TEST_EMAIL` und
+`DECKERT_TEST_PASSWORD` eines vorhandenen, berechtigten **lokalen** Testkontos
+setzen. Der Test erstellt vorübergehende Beispieldaten, bereinigt sie anhand
+ihrer IDs und verwendet die bestehenden Berechtigungen.
+[Lokale Deckert-Cup-Vorschau](http://localhost:5173/?event=deckert-cup)
 
 Vor einer produktiven Anwendung müssen die im Abnahmebericht aufgeführten
 Vereinsangaben und die ursprüngliche Excel-Helferliste abgeglichen werden.

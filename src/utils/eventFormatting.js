@@ -1,9 +1,11 @@
+import { GAME_TIME_ZONE } from './formatDateTime.js'
+
 const eventDateFormatter = new Intl.DateTimeFormat('de-DE', {
   weekday: 'long',
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
-  timeZone: 'Europe/Berlin'
+  timeZone: GAME_TIME_ZONE
 })
 
 const eventDateTimeFormatter = new Intl.DateTimeFormat('de-DE', {
@@ -13,7 +15,22 @@ const eventDateTimeFormatter = new Intl.DateTimeFormat('de-DE', {
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
-  timeZone: 'Europe/Berlin'
+  timeZone: GAME_TIME_ZONE
+})
+
+const berlinInputFormatter = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: GAME_TIME_ZONE
+})
+
+const berlinOffsetFormatter = new Intl.DateTimeFormat('en', {
+  timeZone: GAME_TIME_ZONE,
+  timeZoneName: 'longOffset'
 })
 
 export function formatEventDate(date) {
@@ -43,17 +60,27 @@ export function toDateTimeLocal(value) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
 
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: 'Europe/Berlin'
-  }).formatToParts(date)
+  const parts = berlinInputFormatter.formatToParts(date)
   const values = Object.fromEntries(
     parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value])
   )
   return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`
+}
+
+export function parseBerlinDateTimeLocal(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value ?? '')) return null
+  const wallTime = Date.parse(`${value}:00Z`)
+  if (!Number.isFinite(wallTime)) return null
+
+  // Beide möglichen UTC-Offsets rund um einen Berliner Zeitwechsel prüfen.
+  const day = 86_400_000
+  const offsets = new Set([wallTime - day, wallTime, wallTime + day].map(time =>
+    berlinOffsetFormatter.formatToParts(time).find(part => part.type === 'timeZoneName')?.value
+  ))
+  const candidates = [...offsets]
+    .map(offset => Date.parse(`${value}:00${offset?.replace('GMT', '')}`))
+    .filter(time => Number.isFinite(time) && toDateTimeLocal(time) === value)
+
+  // Lokale Zeiten in der übersprungenen oder wiederholten Stunde sind nicht eindeutig.
+  return candidates.length === 1 ? new Date(candidates[0]).toISOString() : null
 }

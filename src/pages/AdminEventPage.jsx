@@ -1,51 +1,132 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import AdminEventRoster from '../components/AdminEventRoster'
 import Topbar from '../components/Topbar'
 import { DECKERT_CUP_SLUG } from '../domain/deckertCup'
 import {
   getManagedEventBundle,
   updateManagedEvent,
   updateManagedMatch,
-  updateManagedShift
+  updateManagedShift,
+  verifyManagedEventAccess
 } from '../services/eventService'
-import { formatEventDate, parseBerlinDateTimeLocal, toDateTimeLocal } from '../utils/eventFormatting'
+import { prepareEventRosterExport } from '../services/eventRosterExport'
+import { buildEventRoster } from '../utils/eventRoster'
+import { formatEventDate, formatEventDateTime, parseBerlinDateTimeLocal, toDateTimeLocal } from '../utils/eventFormatting'
 
 export default function AdminEventPage() {
   const [bundle, setBundle] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState('refresh')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [lastUpdated, setLastUpdated] = useState(null)
+  const currentOperation = useRef(null)
+  const roster = useMemo(() => bundle && buildEventRoster(bundle), [bundle])
 
-  const load = useCallback(async () => {
-    setError('')
-    setBundle(await getManagedEventBundle(DECKERT_CUP_SLUG))
+  const load = useCallback(async signal => {
+    try {
+      const current = await getManagedEventBundle(DECKERT_CUP_SLUG, signal)
+      signal.throwIfAborted()
+      setBundle(current)
+      setLastUpdated(new Date())
+      return current
+    } catch (loadError) {
+      if (!signal.aborted) setBundle(null)
+      throw loadError
+    }
   }, [])
 
-  useEffect(() => {
-    let active = true
-    load()
-      .catch(() => {
-        if (active) setError('Die Veranstaltungsdaten konnten nicht geladen werden.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [load])
-
-  async function runUpdate(action, successMessage) {
+  const run = useCallback(async (kind, action, errorMessage) => {
+    if (currentOperation.current) return
+    const operation = new AbortController()
+    currentOperation.current = operation
+    setBusy(kind)
     setError('')
     setMessage('')
     try {
-      await action()
-      await load()
-      setMessage(successMessage)
+      const feedback = await action(operation.signal)
+      if (!operation.signal.aborted && feedback) setMessage(feedback)
     } catch {
-      setError('Die Änderung konnte nicht gespeichert werden. Bitte prüfe die Eingaben und die Freigabe.')
+      if (!operation.signal.aborted) setError(errorMessage)
+    } finally {
+      if (currentOperation.current === operation) {
+        currentOperation.current = null
+        setBusy(null)
+      }
     }
+  }, [])
+
+  const refresh = useCallback(() => run('refresh', async signal => {
+    await load(signal)
+  }, 'Die Veranstaltungsdaten konnten nicht aktuell geladen werden. Bitte versuche es erneut.'), [load, run])
+
+  useEffect(() => {
+    refresh()
+    return () => {
+      currentOperation.current?.abort()
+      currentOperation.current = null
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    if (!bundle) return
+    const accessCheck = new AbortController()
+    function checkAccess() {
+      verifyManagedEventAccess(bundle.event.id, accessCheck.signal).catch(() => {
+        if (accessCheck.signal.aborted) return
+        currentOperation.current?.abort()
+        currentOperation.current = null
+        setBusy(null)
+        setBundle(null)
+        setMessage('')
+        setError('Der Veranstaltungszugriff konnte nicht bestätigt werden. Bitte aktualisiere die Übersicht.')
+      })
+    }
+    window.addEventListener('focus', checkAccess)
+    return () => {
+      accessCheck.abort()
+      window.removeEventListener('focus', checkAccess)
+    }
+  }, [bundle])
+
+  function runUpdate(action, successMessage) {
+    return run('save', async signal => {
+      await action()
+      signal.throwIfAborted()
+      await load(signal)
+      return successMessage
+    }, 'Die Änderung oder die anschließende Aktualisierung konnte nicht bestätigt werden. Bitte prüfe Eingaben und Datenstand.')
   }
 
-  if (loading) {
-    return <div className="rounded-3xl bg-white p-8 shadow-sm" role="status">Veranstaltung wird geladen …</div>
+  function exportRoster(format) {
+    return run(format, async signal => {
+      const { blob, filename } = await prepareEventRosterExport(format, {
+        signal,
+        load: async () => {
+          const current = await load(signal)
+          return { eventId: current.event.id, roster: buildEventRoster(current) }
+        },
+        verify: async (id, currentSignal) => {
+          try {
+            await verifyManagedEventAccess(id, currentSignal)
+          } catch (accessError) {
+            if (!currentSignal.aborted) setBundle(null)
+            throw accessError
+          }
+        }
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.append(link)
+      try {
+        link.click()
+      } finally {
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      return 'Die aktuelle Helferliste wurde zum Download bereitgestellt.'
+    }, 'Der Export konnte nicht erstellt werden. Bitte prüfe den Zugriff und aktualisiere die Helferliste.')
   }
 
   return (
@@ -53,10 +134,24 @@ export default function AdminEventPage() {
       <Topbar title="Deckert Cup verwalten" subtitle="Freigaben, Zeiten und Besetzungen" />
       {error && <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800" role="alert">{error}</div>}
       {message && <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 font-bold text-emerald-800" role="status">{message}</div>}
-      {!bundle ? (
-        <div className="rounded-3xl bg-white p-8 shadow-sm">Keine Veranstaltung gefunden.</div>
-      ) : (
-        <div className="space-y-8">
+      <section className="mb-8 min-w-0 space-y-4 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5" aria-labelledby="admin-event-roster">
+        <h2 id="admin-event-roster" className="text-xl font-black">Helferübersicht</h2>
+        <div className="flex flex-wrap gap-2">
+          <RosterButton onClick={refresh} disabled={Boolean(busy)}>{busy === 'refresh' ? 'Wird aktualisiert …' : 'Aktualisieren'}</RosterButton>
+          <RosterButton onClick={() => exportRoster('xlsx')} disabled={!roster || Boolean(busy)}>{busy === 'xlsx' ? 'Excel wird erstellt …' : 'Excel exportieren'}</RosterButton>
+          <RosterButton onClick={() => exportRoster('pdf')} disabled={!roster || Boolean(busy)}>{busy === 'pdf' ? 'PDF wird erstellt …' : 'PDF exportieren'}</RosterButton>
+        </div>
+        <p className="text-sm text-slate-600">Die Helferliste enthält personenbezogene Daten und ist ausschließlich für die interne Veranstaltungsorganisation bestimmt.</p>
+        <p role="status" className="text-sm text-slate-700">
+          {busy === 'refresh' ? 'Veranstaltungsdaten werden geladen. ' : ''}
+          {lastUpdated
+            ? `Letzte erfolgreiche Aktualisierung (Berlin): ${formatEventDateTime(lastUpdated)}${!roster ? ' · derzeit kein aktueller Datenstand' : ''}`
+            : 'Noch keine erfolgreiche Aktualisierung.'}
+        </p>
+        {roster && <AdminEventRoster roster={roster} />}
+      </section>
+      {bundle && (
+        <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-8">
           <EventSettings event={bundle.event} onSave={updates => runUpdate(
             () => updateManagedEvent(bundle.event.id, updates),
             'Veranstaltungsangaben wurden gespeichert.'
@@ -73,11 +168,7 @@ export default function AdminEventPage() {
               'Einsatz wurde gespeichert.'
             )}
           />
-          <BookingManagement
-            bookings={bundle.bookings}
-            shifts={bundle.shifts}
-          />
-        </div>
+        </fieldset>
       )}
     </section>
   )
@@ -205,7 +296,7 @@ function ShiftEditor({ shift, match, onSave }) {
 
   return (
     <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="grid gap-3 lg:grid-cols-[minmax(12rem,1.3fr)_repeat(5,minmax(7rem,1fr))_auto] lg:items-end">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1.3fr)_repeat(5,minmax(0,1fr))_auto] 2xl:items-end">
         <div>
           <div className="font-black">{shift.service}{match ? ` · ${match.label}` : ''}</div>
           <div className="text-sm text-slate-600">{formatEventDate(shift.date)} · {shift.capacity} Plätze{shift.adult_slots ? ` · ${shift.adult_slots} Erwachsenenplatz` : ''}</div>
@@ -221,32 +312,8 @@ function ShiftEditor({ shift, match, onSave }) {
   )
 }
 
-function BookingManagement({ bookings, shifts }) {
-  const shiftById = useMemo(() => new Map(shifts.map(shift => [shift.id, shift])), [shifts])
-  const adultBookings = bookings.filter(booking => booking.slot_kind === 'adult')
-  const cakeBookings = bookings.filter(booking => booking.slot_kind === 'cake')
-
-  return (
-    <section className="grid gap-6 xl:grid-cols-2">
-      <BookingList title="Erwachsenenplätze" empty="Noch keine Erwachsenenplätze belegt.">
-        {adultBookings.map(booking => (
-          <div key={booking.id} className="flex items-center justify-between gap-4 border-t border-slate-100 py-3 first:border-0">
-            <div><div className="font-bold">{booking.helper_name}</div><div className="text-sm text-slate-600">{shiftById.get(booking.shift_id)?.service}</div></div>
-          </div>
-        ))}
-      </BookingList>
-      <BookingList title={`Kuchenzusagen (${cakeBookings.length})`} empty="Noch keine Kuchenzusagen.">
-        {cakeBookings.map(booking => (
-          <div key={booking.id} className="border-t border-slate-100 py-3 first:border-0"><div className="font-bold">{booking.helper_name}</div><div className="text-sm text-slate-600">{booking.cake_variety}</div></div>
-        ))}
-      </BookingList>
-    </section>
-  )
-}
-
-function BookingList({ title, empty, children }) {
-  const items = Array.isArray(children) ? children : [children].filter(Boolean)
-  return <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-xl font-black">{title}</h2><div className="mt-3">{items.length ? items : <p className="text-slate-600">{empty}</p>}</div></section>
+function RosterButton({ onClick, disabled, children }) {
+  return <button type="button" onClick={onClick} disabled={disabled} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-950 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B1E2D] disabled:opacity-50">{children}</button>
 }
 
 function TextField({ label, value, onChange }) {

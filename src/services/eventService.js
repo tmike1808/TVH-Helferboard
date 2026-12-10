@@ -6,6 +6,7 @@ import {
   settleEventBookingProof
 } from './eventBookingProofs'
 import { createEventBookingSubmitter } from './eventBookingRequests'
+import { assertManagedEventAccess, loadManagedEventBundle } from './managedEventData'
 
 export const createEventBooking = createEventBookingSubmitter(
   async (name, args) => supabase.rpc(name, args)
@@ -54,31 +55,12 @@ export async function cancelEventBooking(slug, bookingId) {
   return data
 }
 
-export async function getManagedEventBundle(slug) {
-  const { data: event, error: eventError } = await supabase
-    .from('events')
-    .select('*')
-    .eq('slug', slug)
-    .single()
-  assertNoError(eventError)
+export function getManagedEventBundle(slug, signal) {
+  return loadManagedEventBundle(supabase, slug, signal)
+}
 
-  const [matchesResult, shiftsResult, bookingsResult] = await Promise.all([
-    supabase.from('event_matches').select('*').eq('event_id', event.id).order('sort_order'),
-    supabase.from('event_shifts').select('*').eq('event_id', event.id).order('date').order('sort_order'),
-    supabase.from('event_bookings').select('id,shift_id,helper_name,slot_kind,cake_variety,created_at')
-      .eq('event_id', event.id).is('cancelled_at', null).order('created_at')
-  ])
-
-  assertNoError(matchesResult.error)
-  assertNoError(shiftsResult.error)
-  assertNoError(bookingsResult.error)
-
-  return {
-    event,
-    matches: matchesResult.data ?? [],
-    shifts: shiftsResult.data ?? [],
-    bookings: bookingsResult.data ?? []
-  }
+export function verifyManagedEventAccess(eventId, signal) {
+  return assertManagedEventAccess(supabase, eventId, signal)
 }
 
 export async function updateManagedEvent(eventId, updates) {

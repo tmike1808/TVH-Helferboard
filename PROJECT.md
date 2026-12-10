@@ -2,14 +2,16 @@
 
 ## Aktueller Arbeitsstand vom 10. Dezember 2026
 
-V24.0.8.2 ist als lokaler Arbeitsstand auf V24.0.8.1 vorbereitet. Der Deckert
-Cup ist über `?event=deckert-cup` und die Markierung am 16. Januar 2027 im
-Übersichtskalender erreichbar. Der Kalendereintrag ist unabhängig von den
-Spielfiltern. Die Kennzahlen verwenden weiterhin reguläre Spiele. Der Arbeitsstand umfasst die
-Popcorn-Mindestbesetzung, eine wiederaufnehmbare Buchung mit Austragenachweis
-und die Speicherung der Anwurfzeiten in Berliner Zeit. Die vorhandene
-Veranstaltungsverwaltung behält ihre Zugriffsregeln. Die vollständige
-Supabase-Abnahme bleibt offen. [Prüfbericht](reports/V24.0.8.2-Deckert-Cup-Stabilization.md)
+V24.0.8.2 wurde am 10. Dezember 2026 produktiv veröffentlicht. Der Deckert Cup ist über
+`?event=deckert-cup` und die Kalender-Markierung am 16. Januar 2027 erreichbar.
+
+V24.0.8.3 ergänzt die lokal abnehmbare Helferübersicht unter **Administration → Veranstaltungen**
+und `?admin=deckert-cup`. Die geschützte Ansicht lädt aktive Namen, Platzarten,
+Volljährigkeitsselbstauskünfte und Kuchensorten aus der vorhandenen RLS-geschützten Datenbank.
+Der Verwaltungsstand kann manuell aktualisiert werden. Excel und PDF verwenden dieselbe
+Datenaufbereitung, laden vor jedem Download den autorisierten Bestand und enthalten freie Plätze.
+Die öffentliche Cup-Ansicht zeigt aggregierte Belegungen und eigene Buchungen mit lokalem Nachweis.
+Für V24.0.8.3 ist keine Datenbankmigration erforderlich. [Prüfbericht](reports/V24.0.8.3-Administrative-Helferuebersicht-und-Export.md)
 
 ## Historische Bestandsaufnahme
 

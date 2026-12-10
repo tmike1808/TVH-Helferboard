@@ -82,7 +82,7 @@ Die Migration darf erst nach ausdrücklicher Freigabe remote angewendet werden.
 
 ### Deckert Cup 2027
 
-Die lokale, noch nicht produktiv freigegebene Migration liegt hier:
+Die am 10. Dezember 2026 mit V24.0.8.2 produktiv angewendete Migration liegt hier:
 
 - `supabase/migrations/20261210000100_deckert_cup_events.sql`
 
@@ -105,10 +105,11 @@ setzen. Der Test erstellt vorübergehende Beispieldaten, bereinigt sie anhand
 ihrer IDs und verwendet die bestehenden Berechtigungen.
 [Lokale Deckert-Cup-Vorschau](http://localhost:5173/?event=deckert-cup)
 
-Vor einer produktiven Anwendung müssen die im Abnahmebericht aufgeführten
-Vereinsangaben und die ursprüngliche Excel-Helferliste abgeglichen werden.
-Die Migration darf erst danach und nach ausdrücklicher Freigabe im richtigen
-Supabase-Projekt ausgeführt werden.
+V24.0.8.3 verwendet dieselbe Migration und die vorhandenen RLS-Policies.
+Im [lokalen Veranstaltungs-Adminbereich](http://localhost:5173/?admin=deckert-cup)
+ist ein berechtigtes lokales Konto erforderlich. Aktualisierung sowie Excel- und
+PDF-Export verwenden dieselben geschützten Buchungsdaten. Für die manuelle Abnahme
+sind ausschließlich der lokale Stack und synthetische Namen vorgesehen.
 
 ## 5. Excel-Importnamen einrichten
 

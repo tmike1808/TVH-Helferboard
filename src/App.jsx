@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useDashboardStore } from './store/useDashboardStore'
 import { createMatchdayGroups } from './utils/matchdays'
 import {
@@ -18,10 +18,11 @@ import MatchCard from './components/MatchCard'
 import AdminGameImportPage from './pages/AdminGameImportPage'
 import AdminGamesPage from './pages/AdminGamesPage'
 import AdminLoginPage from './pages/AdminLoginPage'
-import AdminEventPage from './pages/AdminEventPage'
 import EventPage from './pages/EventPage'
 import { useAdminAuth } from './hooks/useAdminAuth'
 import { DECKERT_CUP_SLUG } from './domain/deckertCup'
+
+const AdminEventPage = lazy(() => import('./pages/AdminEventPage'))
 
 export default function App() {
 
@@ -29,9 +30,10 @@ export default function App() {
     if (typeof window === 'undefined') return null
     return new URLSearchParams(window.location.search).get('event')
   })
-  const [activePage, setActivePage] = useState(() => (
-    eventSlug ? 'event' : 'dashboard'
-  ))
+  const [activePage, setActivePage] = useState(() => {
+    const adminSlug = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('admin')
+    return adminSlug === DECKERT_CUP_SLUG ? 'admin-events' : eventSlug ? 'event' : 'dashboard'
+  })
   const [directLinkGameId] = useState(() => (
     typeof window === 'undefined'
       ? null
@@ -45,6 +47,7 @@ export default function App() {
   const navigatedGameIdRef = useRef(null)
   const directLinkFilterBaselineRef = useRef(null)
   const {
+    session,
     isAdmin,
     managedEventSlugs,
     hasManagementAccess,
@@ -172,13 +175,16 @@ export default function App() {
         url.searchParams.delete('event')
       }
 
+      if (page === 'admin-events') url.searchParams.set('admin', DECKERT_CUP_SLUG)
+      else if (activePage === 'admin-events') url.searchParams.delete('admin')
+
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
     }
     setActivePage(page)
   }
 
   async function handleLogout() {
-    setActivePage('dashboard')
+    navigate('dashboard')
     await logout()
   }
 
@@ -216,7 +222,11 @@ export default function App() {
     }
 
     if (activePage === 'admin-game-import') return <AdminGameImportPage />
-    if (activePage === 'admin-events') return <AdminEventPage />
+    if (activePage === 'admin-events') return (
+      <Suspense fallback={<div className="rounded-3xl bg-white p-8 shadow-sm" role="status">Veranstaltungsverwaltung wird geladen …</div>}>
+        <AdminEventPage key={session?.user.id} />
+      </Suspense>
+    )
     return <AdminGamesPage />
   }
 

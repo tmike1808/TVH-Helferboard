@@ -73,22 +73,22 @@ export const DECKERT_CUP_TOURNAMENT_SHIFTS = Object.freeze([
     date: DECKERT_CUP_DATES.setup,
     startsAt: '19:00',
     endsAt: null,
-    capacity: 10,
-    minimumStaff: null,
-    minimumConfirmed: false,
+    capacity: 8,
+    minimumStaff: 4,
+    minimumConfirmed: true,
     adultSlots: 0,
-    participation: 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.'
+    participation: 'Ab D-Jugend.'
   },
   {
     service: 'Aufbau',
     date: DECKERT_CUP_DATES.tournament,
-    startsAt: '09:00',
+    startsAt: '08:30',
     endsAt: null,
     capacity: 4,
     minimumStaff: null,
     minimumConfirmed: false,
     adultSlots: 0,
-    participation: 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.'
+    participation: 'Ab D-Jugend.'
   },
   {
     service: 'Abbau',
@@ -96,10 +96,10 @@ export const DECKERT_CUP_TOURNAMENT_SHIFTS = Object.freeze([
     startsAt: '19:00',
     endsAt: null,
     capacity: 10,
-    minimumStaff: null,
-    minimumConfirmed: false,
+    minimumStaff: 5,
+    minimumConfirmed: true,
     adultSlots: 0,
-    participation: 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.'
+    participation: 'Ab D-Jugend.'
   }
 ])
 
@@ -108,7 +108,7 @@ export const DECKERT_CUP_MATCHES = Object.freeze(
     label: `Begegnung ${index + 1}`,
     status: 'draft',
     roles: [
-      { service: 'Wischer', capacity: 2, minimumStaff: 2 },
+      { service: 'Wischer', capacity: 2, minimumStaff: 1 },
       { service: 'Zeitnehmer', capacity: 1, minimumStaff: 1 },
       { service: 'Sekretär', capacity: 1, minimumStaff: 1 }
     ]

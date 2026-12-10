@@ -23,7 +23,12 @@ export function groupEventShifts(shifts, matchById) {
     }
   }
 
-  return [...groups.values()].sort((first, second) => first.date.localeCompare(second.date))
+  return [...groups.values()].sort((first, second) => {
+    const dateOrder = first.date.localeCompare(second.date)
+    if (dateOrder !== 0) return dateOrder
+
+    return Number(second.matches.size > 0) - Number(first.matches.size > 0)
+  })
 }
 
 export function filterEventGroups(groups, services) {

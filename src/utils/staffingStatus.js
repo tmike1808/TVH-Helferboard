@@ -105,7 +105,7 @@ export function getEventStaffingStatus(shift) {
   const adultSlots = toNonNegativeInteger(shift.adult_slots)
   const ready = minimumStaff > 0
     && toNonNegativeInteger(shift.booked_count) >= minimumStaff
-    && toNonNegativeInteger(shift.adult_confirmed) >= adultSlots
+    && toNonNegativeInteger(shift.adult_booked) >= adultSlots
 
   return { minimumStaff, ready }
 }

@@ -31,10 +31,10 @@ export function formatEventWindow(startsAt, endsAt) {
 }
 
 export function formatEventDateTime(value) {
-  if (!value) return 'Zeit wird noch bestätigt'
+  if (!value) return 'Die Anwurfzeit wird rechtzeitig veröffentlicht.'
   const date = new Date(value)
   return Number.isNaN(date.getTime())
-    ? 'Zeit wird noch bestätigt'
+    ? 'Die Anwurfzeit wird rechtzeitig veröffentlicht.'
     : `${eventDateTimeFormatter.format(date)} Uhr`
 }
 

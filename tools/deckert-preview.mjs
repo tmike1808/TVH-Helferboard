@@ -56,14 +56,25 @@ async function checkDatabase(apiUrl, publicKey) {
   const coordinator = createClient(apiUrl, publicKey, { auth })
   const dashboard = async () => unwrap(await rpc(publicClient, 'get_event_dashboard', { p_slug: slug }))
   const initial = await dashboard()
+  assert.equal(initial.event.name, 'Opel Deckert Cup - Halbfinalturnier A')
   assert.equal(initial.matches.length, 6)
   for (const match of initial.matches) {
-    const capacities = Object.fromEntries(initial.shifts
-      .filter(shift => shift.match_id === match.id)
-      .map(shift => [shift.service, shift.capacity]))
+    assert.equal(match.start_time, null)
+    const shifts = initial.shifts.filter(shift => shift.match_id === match.id)
+    const capacities = Object.fromEntries(shifts.map(shift => [shift.service, shift.capacity]))
     assert.deepEqual(capacities, { Wischer: 2, Zeitnehmer: 1, Sekretär: 1 })
+    const wipers = shifts.find(shift => shift.service === 'Wischer')
+    assert.equal(wipers.minimum_staff, 1)
+    assert.equal(wipers.participation, 'Ab E-Jugend.')
+    for (const service of ['Zeitnehmer', 'Sekretär']) {
+      assert.equal(shifts.find(shift => shift.service === service).participation, 'Lizenz erforderlich')
+    }
   }
-  assert(initial.shifts.some(s => s.date === '2027-01-15' && s.capacity === 10))
+  assert.equal(initial.event.cake_dropoff_location, 'Verkaufsraum')
+  assert(initial.shifts.some(s => s.date === '2027-01-15' && s.capacity === 8 && s.minimum_staff === 4))
+  assert(initial.shifts.some(s => s.service === 'Aufbau' && s.date === '2027-01-16'
+    && s.starts_at.startsWith('08:30') && s.minimum_staff === null))
+  assert(initial.shifts.some(s => s.service === 'Abbau' && s.minimum_staff === 5))
   assert(initial.shifts.some(s => s.is_cake && s.capacity === 15))
 
   unwrap(await coordinator.auth.signInWithPassword({ email, password }))
@@ -85,9 +96,10 @@ async function checkDatabase(apiUrl, publicKey) {
     p_secret: randomUUID()
   }))
   const responses = await Promise.all(attempts.map(params => rpc(publicClient, 'create_event_booking', params)))
-  const successful = responses.flatMap((result, index) => result.data?.booking_id
-    ? [{ id: result.data.booking_id, proof: attempts[index].p_secret }]
-    : [])
+  const successful = []
+  responses.forEach((result, index) => {
+    if (result.data?.booking_id) successful.push({ id: result.data.booking_id, proof: attempts[index].p_secret })
+  })
   const cancel = (id, proof) => rpc(publicClient, 'cancel_event_booking', {
     p_booking_id: id, p_secret: proof
   })

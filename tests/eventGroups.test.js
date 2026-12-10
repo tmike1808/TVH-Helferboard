@@ -42,3 +42,19 @@ test('Spieldienste bleiben je Platzhalterspiel zusammen und folgen dem Anstoßda
     assert.deepEqual(shifts.map(({ service, capacity }) => ({ service, capacity })), roles)
   }
 })
+
+test('Spieldienste stehen am Turniertag vor den übrigen Dienstgruppen', () => {
+  const shifts = [
+    { date: '2027-01-15', service: 'Aufbau' },
+    { date: '2027-01-16', service: 'Aufbau' },
+    { date: '2027-01-16', service: 'Verkauf' },
+    { date: '2027-01-16', service: 'Wischer', match_id: 'game-1' },
+    { date: '2027-01-16', service: 'Ordner' }
+  ]
+  const groups = groupEventShifts(shifts, new Map([['game-1', { id: 'game-1' }]]))
+
+  assert.deepEqual(groups.map(group => group.key), [
+    '2027-01-15|Aufbau', '2027-01-16|Spieldienste', '2027-01-16|Aufbau',
+    '2027-01-16|Verkauf', '2027-01-16|Ordner'
+  ])
+})

@@ -14,7 +14,6 @@ create table public.events (
   status text not null default 'draft',
   cake_dropoff_location text,
   cake_dropoff_time text,
-  cake_contact text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint events_slug_valid check (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'),
@@ -29,7 +28,6 @@ create table public.event_matches (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events (id) on delete cascade,
   label text not null,
-  pairing text,
   start_time timestamptz,
   release_status text not null default 'draft',
   sort_order integer not null,
@@ -38,16 +36,11 @@ create table public.event_matches (
   constraint event_matches_label_valid check (
     label = btrim(label) and char_length(label) between 1 and 120
   ),
-  constraint event_matches_pairing_valid check (
-    pairing is null or (
-      pairing = btrim(pairing) and char_length(pairing) between 1 and 180
-    )
-  ),
   constraint event_matches_release_valid check (
-    release_status in ('draft', 'released')
+    release_status in ('draft', 'placeholder', 'released')
   ),
   constraint event_matches_release_ready check (
-    release_status = 'draft' or (pairing is not null and start_time is not null)
+    release_status <> 'released' or start_time is not null
   ),
   constraint event_matches_sort_positive check (sort_order > 0),
   constraint event_matches_order_unique unique (event_id, sort_order)
@@ -102,7 +95,6 @@ create table public.event_bookings (
   slot_kind text not null,
   cake_variety text,
   adult_self_declared boolean not null default false,
-  adult_confirmed boolean not null default false,
   request_id uuid not null unique,
   secret_hash bytea not null,
   created_at timestamptz not null default now(),
@@ -121,8 +113,7 @@ create table public.event_bookings (
     )
   ),
   constraint event_bookings_adult_valid check (
-    (slot_kind = 'adult' and adult_self_declared)
-    or (slot_kind <> 'adult' and not adult_self_declared and not adult_confirmed)
+    adult_self_declared = (slot_kind = 'adult')
   )
 );
 
@@ -168,11 +159,10 @@ begin
     where id = new.event_id
       and cake_dropoff_location is not null
       and cake_dropoff_time is not null
-      and cake_contact is not null
   ) then
     raise exception using
       errcode = '23514',
-      message = 'Kuchenspenden benötigen Abgabeort, Abgabezeit und Annahmeverantwortung.';
+      message = 'Kuchenspenden benötigen einen Abgabeort und eine Abgabezeit.';
   end if;
   return new;
 end;
@@ -238,7 +228,7 @@ revoke all on table public.event_coordinators from anon, authenticated;
 grant select, insert, update, delete on table public.events to authenticated;
 grant select, insert, update, delete on table public.event_matches to authenticated;
 grant select, insert, update, delete on table public.event_shifts to authenticated;
-grant select, update on table public.event_bookings to authenticated;
+grant select on table public.event_bookings to authenticated;
 grant select, insert, delete on table public.event_coordinators to authenticated;
 
 create policy events_manager_all on public.events
@@ -259,11 +249,6 @@ with check ((select public.can_manage_event(event_id)));
 create policy event_bookings_manager_read on public.event_bookings
 for select to authenticated
 using ((select public.can_manage_event(event_id)));
-
-create policy event_bookings_manager_update on public.event_bookings
-for update to authenticated
-using ((select public.can_manage_event(event_id)))
-with check ((select public.can_manage_event(event_id)));
 
 create policy event_coordinators_manager_all on public.event_coordinators
 for all to authenticated
@@ -287,22 +272,20 @@ as $$
         'starts_on', event.starts_on,
         'ends_on', event.ends_on,
         'cake_dropoff_location', event.cake_dropoff_location,
-        'cake_dropoff_time', event.cake_dropoff_time,
-        'cake_contact', event.cake_contact
+        'cake_dropoff_time', event.cake_dropoff_time
       ),
       'matches', coalesce((
         select jsonb_agg(
           jsonb_build_object(
             'id', match.id,
             'label', match.label,
-            'pairing', match.pairing,
-            'start_time', match.start_time,
+            'start_time', case when match.release_status = 'released' then match.start_time end,
             'sort_order', match.sort_order
           ) order by match.sort_order
         )
         from public.event_matches as match
         where match.event_id = event.id
-          and match.release_status = 'released'
+          and match.release_status in ('placeholder', 'released')
       ), '[]'::jsonb),
       'shifts', coalesce((
         select jsonb_agg(
@@ -332,14 +315,6 @@ as $$
               where booking.shift_id = shift.id
                 and booking.cancelled_at is null
                 and booking.slot_kind = 'adult'
-            ),
-            'adult_confirmed', (
-              select count(*)
-              from public.event_bookings as booking
-              where booking.shift_id = shift.id
-                and booking.cancelled_at is null
-                and booking.slot_kind = 'adult'
-                and booking.adult_confirmed
             )
           ) order by shift.date, shift.sort_order
         )
@@ -347,7 +322,7 @@ as $$
         left join public.event_matches as match on match.id = shift.match_id
         where shift.event_id = event.id
           and shift.release_status = 'released'
-          and (shift.match_id is null or match.release_status = 'released')
+          and (shift.match_id is null or match.release_status in ('placeholder', 'released'))
       ), '[]'::jsonb)
     )
   end
@@ -383,7 +358,6 @@ as $$
       'helper_name', booking.helper_name,
       'slot_kind', booking.slot_kind,
       'cake_variety', booking.cake_variety,
-      'adult_confirmed', booking.adult_confirmed,
       'created_at', booking.created_at
     ) order by booking.created_at
   ), '[]'::jsonb)
@@ -450,7 +424,7 @@ begin
   where shift.id = p_shift_id
     and shift.release_status = 'released'
     and event.status = 'published'
-    and (shift.match_id is null or match.release_status = 'released')
+    and (shift.match_id is null or match.release_status in ('placeholder', 'released'))
   for update of shift;
 
   if not found then
@@ -515,7 +489,6 @@ begin
     slot_kind,
     cake_variety,
     adult_self_declared,
-    adult_confirmed,
     request_id,
     secret_hash
   ) values (
@@ -525,7 +498,6 @@ begin
     p_slot_kind,
     normalized_variety,
     p_slot_kind = 'adult' and p_adult_self_declared,
-    false,
     p_request_id,
     hashed_secret
   ) returning id into new_booking_id;
@@ -580,14 +552,15 @@ grant execute on function public.cancel_event_booking(uuid, text) to anon, authe
 
 -- Veranstaltung und sechs noch nicht bestätigte Begegnungen.
 insert into public.events (
-  id, slug, name, starts_on, ends_on, status, cake_dropoff_time
+  id, slug, name, starts_on, ends_on, status, cake_dropoff_location, cake_dropoff_time
 ) values (
   'dcc00000-0000-4000-8000-000000000001',
   'deckert-cup',
-  'Deckert Cup 2027',
+  'Opel Deckert Cup - Halbfinalturnier A',
   date '2027-01-15',
   date '2027-01-16',
   'published',
+  'Verkaufsraum',
   'ab 09:00 Uhr am 16.01.27 (Änderung vorbehalten)'
 );
 
@@ -639,13 +612,13 @@ select
   participation, sort_order
 from shift_data;
 
--- 24 Plätze für Auf- und Abbau; Endzeiten und Mindestzahlen bleiben offen.
+-- 22 Plätze für Auf- und Abbau ohne festgelegte Endzeiten.
 insert into public.event_shifts (
-  event_id, service, date, starts_at, capacity, participation, sort_order
+  event_id, service, date, starts_at, capacity, minimum_staff, minimum_confirmed, participation, sort_order
 ) values
-  ('dcc00000-0000-4000-8000-000000000001', 'Aufbau', date '2027-01-15', time '19:00', 10, 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.', 1),
-  ('dcc00000-0000-4000-8000-000000000001', 'Aufbau', date '2027-01-16', time '09:00', 4, 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.', 2),
-  ('dcc00000-0000-4000-8000-000000000001', 'Abbau', date '2027-01-16', time '19:00', 10, 'Ab D-Jugend. Die Endzeit und Mindestbesetzung legt die Einsatzleitung fest.', 90);
+  ('dcc00000-0000-4000-8000-000000000001', 'Aufbau', date '2027-01-15', time '19:00', 8, 4, true, 'Ab D-Jugend.', 1),
+  ('dcc00000-0000-4000-8000-000000000001', 'Aufbau', date '2027-01-16', time '08:30', 4, null, false, 'Ab D-Jugend.', 2),
+  ('dcc00000-0000-4000-8000-000000000001', 'Abbau', date '2027-01-16', time '19:00', 10, 5, true, 'Ab D-Jugend.', 90);
 
 -- Sechs Begegnungen mit je 2 Wischern, 1 Zeitnehmer und 1 Sekretär.
 insert into public.event_shifts (
@@ -659,17 +632,17 @@ select
   date '2027-01-16',
   time '00:00',
   role.capacity,
-  role.capacity,
+  role.minimum_staff,
   true,
   role.participation,
   100 + match.sort_order * 10 + role.role_order
 from public.event_matches as match
 cross join (
   values
-    ('Wischer', 2, 'Ab E-Jugend. Eine Ausnahme mit nur einem Wischer entscheidet die Turnierleitung vor Ort.', 1),
-    ('Zeitnehmer', 1, null, 2),
-    ('Sekretär', 1, null, 3)
-) as role(service, capacity, participation, role_order)
+    ('Wischer', 2, 1, 'Ab E-Jugend.', 1),
+    ('Zeitnehmer', 1, 1, 'Lizenz erforderlich', 2),
+    ('Sekretär', 1, 1, 'Lizenz erforderlich', 3)
+) as role(service, capacity, minimum_staff, participation, role_order)
 where match.event_id = 'dcc00000-0000-4000-8000-000000000001';
 
 -- 15 separate Kuchenzusagen; die Abgabezeit steht an der Veranstaltung.

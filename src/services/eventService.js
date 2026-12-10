@@ -117,12 +117,3 @@ export async function updateManagedMatch(matchId, updates) {
   const { error } = await supabase.from('event_matches').update(updates).eq('id', matchId)
   assertNoError(error)
 }
-
-export async function confirmAdultBooking(bookingId, confirmed) {
-  const { error } = await supabase
-    .from('event_bookings')
-    .update({ adult_confirmed: Boolean(confirmed) })
-    .eq('id', bookingId)
-    .eq('slot_kind', 'adult')
-  assertNoError(error)
-}

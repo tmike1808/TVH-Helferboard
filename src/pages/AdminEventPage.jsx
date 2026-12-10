@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Topbar from '../components/Topbar'
 import { DECKERT_CUP_SLUG } from '../domain/deckertCup'
 import {
-  confirmAdultBooking,
   getManagedEventBundle,
   updateManagedEvent,
   updateManagedMatch,
@@ -79,10 +78,6 @@ export default function AdminEventPage() {
           <BookingManagement
             bookings={bundle.bookings}
             shifts={bundle.shifts}
-            onConfirm={(id, confirmed) => runUpdate(
-              () => confirmAdultBooking(id, confirmed),
-              'Volljährigkeitsprüfung wurde gespeichert.'
-            )}
           />
         </div>
       )}
@@ -93,8 +88,7 @@ export default function AdminEventPage() {
 function EventSettings({ event, onSave }) {
   const [form, setForm] = useState({
     cake_dropoff_location: event.cake_dropoff_location ?? '',
-    cake_dropoff_time: event.cake_dropoff_time ?? '',
-    cake_contact: event.cake_contact ?? ''
+    cake_dropoff_time: event.cake_dropoff_time ?? ''
   })
   const [saving, setSaving] = useState(false)
 
@@ -117,7 +111,6 @@ function EventSettings({ event, onSave }) {
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         <TextField label="Kuchen-Abgabeort" value={form.cake_dropoff_location} onChange={value => setForm({ ...form, cake_dropoff_location: value })} />
         <TextField label="Kuchen-Abgabezeit" value={form.cake_dropoff_time} onChange={value => setForm({ ...form, cake_dropoff_time: value })} />
-        <TextField label="Annahmeverantwortung" value={form.cake_contact} onChange={value => setForm({ ...form, cake_contact: value })} />
       </div>
       <SaveButton saving={saving} />
     </form>
@@ -128,7 +121,7 @@ function MatchManagement({ matches, onSave }) {
   return (
     <section>
       <h2 className="mb-4 text-xl font-black">Begegnungen</h2>
-      <p className="mb-4 text-sm text-slate-600">Eine Begegnung kann erst mit Paarung und Anstoßzeit freigegeben werden. Ihre Spieldienste bleiben bis dahin intern.</p>
+      <p className="mb-4 text-sm text-slate-600">Freigegebene Spieldienste sind auch bei sichtbaren Platzhaltern ohne Anwurfzeit buchbar.</p>
       <div className="grid gap-4 xl:grid-cols-2">
         {matches.map(match => <MatchEditor key={match.id} match={match} onSave={onSave} />)}
       </div>
@@ -137,7 +130,6 @@ function MatchManagement({ matches, onSave }) {
 }
 
 function MatchEditor({ match, onSave }) {
-  const [pairing, setPairing] = useState(match.pairing ?? '')
   const [startTime, setStartTime] = useState(toDateTimeLocal(match.start_time))
   const [releaseStatus, setReleaseStatus] = useState(match.release_status)
   const [saving, setSaving] = useState(false)
@@ -147,7 +139,6 @@ function MatchEditor({ match, onSave }) {
     setSaving(true)
     try {
       await onSave(match.id, {
-        pairing: pairing.trim() || null,
         start_time: startTime ? new Date(startTime).toISOString() : null,
         release_status: releaseStatus
       })
@@ -160,9 +151,8 @@ function MatchEditor({ match, onSave }) {
     <form onSubmit={submit} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <h3 className="font-black">{match.label}</h3>
       <div className="mt-4 space-y-3">
-        <TextField label="Paarung" value={pairing} onChange={setPairing} />
-        <label className="block text-sm font-bold text-slate-700">Anstoßzeit<input type="datetime-local" value={startTime} onChange={event => setStartTime(event.target.value)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-3 font-normal" /></label>
-        <StatusSelect value={releaseStatus} onChange={setReleaseStatus} />
+        <label className="block text-sm font-bold text-slate-700">Anwurfzeit<input type="datetime-local" required={releaseStatus === 'released'} value={startTime} onChange={event => setStartTime(event.target.value)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-3 font-normal" /></label>
+        <StatusSelect value={releaseStatus} onChange={setReleaseStatus} allowPlaceholder />
       </div>
       <SaveButton saving={saving} />
     </form>
@@ -225,7 +215,7 @@ function ShiftEditor({ shift, match, onSave }) {
   )
 }
 
-function BookingManagement({ bookings, shifts, onConfirm }) {
+function BookingManagement({ bookings, shifts }) {
   const shiftById = useMemo(() => new Map(shifts.map(shift => [shift.id, shift])), [shifts])
   const adultBookings = bookings.filter(booking => booking.slot_kind === 'adult')
   const cakeBookings = bookings.filter(booking => booking.slot_kind === 'cake')
@@ -236,7 +226,6 @@ function BookingManagement({ bookings, shifts, onConfirm }) {
         {adultBookings.map(booking => (
           <div key={booking.id} className="flex items-center justify-between gap-4 border-t border-slate-100 py-3 first:border-0">
             <div><div className="font-bold">{booking.helper_name}</div><div className="text-sm text-slate-600">{shiftById.get(booking.shift_id)?.service}</div></div>
-            <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={booking.adult_confirmed} onChange={event => onConfirm(booking.id, event.target.checked)} /> geprüft</label>
           </div>
         ))}
       </BookingList>
@@ -258,8 +247,17 @@ function TextField({ label, value, onChange }) {
   return <label className="block text-sm font-bold text-slate-700">{label}<input value={value} onChange={event => onChange(event.target.value)} className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-4 font-normal" /></label>
 }
 
-function StatusSelect({ value, onChange, compact = false }) {
-  return <label className={`block text-sm font-bold text-slate-700 ${compact ? '' : 'w-full'}`}>Freigabe<select value={value} onChange={event => onChange(event.target.value)} className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-2 font-normal"><option value="draft">Intern</option><option value="released">Freigegeben</option></select></label>
+function StatusSelect({ value, onChange, compact = false, allowPlaceholder = false }) {
+  return (
+    <label className={`block text-sm font-bold text-slate-700 ${compact ? '' : 'w-full'}`}>
+      Freigabe
+      <select value={value} onChange={event => onChange(event.target.value)} className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-2 font-normal">
+        <option value="draft">Intern</option>
+        {allowPlaceholder && <option value="placeholder">Platzhalter anzeigen</option>}
+        <option value="released">Freigegeben</option>
+      </select>
+    </label>
+  )
 }
 
 function SaveButton({ saving }) {

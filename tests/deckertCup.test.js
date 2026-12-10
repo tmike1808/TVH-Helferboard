@@ -10,11 +10,11 @@ import {
 } from '../src/domain/deckertCup.js'
 import { getEventStaffingStatus } from '../src/utils/staffingStatus.js'
 
-test('Deckert Cup has 112 helper places plus 15 separate cake places', () => {
+test('Deckert Cup has 110 helper places plus 15 separate cake places', () => {
   assert.deepEqual(getDeckertCupCapacitySummary(), {
-    tournamentCapacity: 88,
+    tournamentCapacity: 86,
     matchCapacity: 24,
-    helperCapacity: 112,
+    helperCapacity: 110,
     cakeCapacity: 15
   })
   assert.equal(DECKERT_CUP_CAKE_CAPACITY, 15)
@@ -27,7 +27,7 @@ test('Friday setup and all specified shift grids are represented', () => {
   ))
   assert.deepEqual(
     { startsAt: fridaySetup.startsAt, endsAt: fridaySetup.endsAt, capacity: fridaySetup.capacity },
-    { startsAt: '19:00', endsAt: null, capacity: 10 }
+    { startsAt: '19:00', endsAt: null, capacity: 8 }
   )
 
   assert.equal(DECKERT_CUP_TOURNAMENT_SHIFTS.filter(shift => shift.service === 'Verkauf').length, 6)
@@ -62,8 +62,18 @@ test('a shift is ready at its confirmed minimum and when its adult requirement i
   assert.equal(getEventStaffingStatus({ ...shift, booked_count: 2, minimum_confirmed: false }).ready, false)
   assert.equal(getEventStaffingStatus({ ...shift, booked_count: 2, is_cake: true }).ready, false)
   const adultShift = { ...shift, booked_count: 2, adult_slots: 1 }
-  assert.equal(getEventStaffingStatus({ ...adultShift, adult_confirmed: 0 }).ready, false)
-  assert.equal(getEventStaffingStatus({ ...adultShift, adult_confirmed: 1 }).ready, true)
+  assert.equal(getEventStaffingStatus({ ...adultShift, adult_booked: 0 }).ready, false)
+  assert.equal(getEventStaffingStatus({ ...adultShift, adult_booked: 1 }).ready, true)
+})
+
+test('Friday setup has minimum 4, Saturday setup starts at 08:30 and Saturday teardown has minimum 5', () => {
+  const setupAndTeardown = DECKERT_CUP_TOURNAMENT_SHIFTS.filter(shift => (
+    shift.service === 'Aufbau' || shift.service === 'Abbau'
+  ))
+  assert.deepEqual(setupAndTeardown.map(shift => shift.minimumStaff), [4, null, 5])
+  assert.deepEqual(setupAndTeardown.map(shift => shift.minimumConfirmed), [true, false, true])
+  assert.equal(setupAndTeardown[1].startsAt, '08:30')
+  assert.equal(setupAndTeardown[1].participation, 'Ab D-Jugend.')
 })
 
 test('six unpublished matches each provide the four specified game places', () => {
@@ -72,6 +82,7 @@ test('six unpublished matches each provide the four specified game places', () =
     assert.equal(match.status, 'draft')
     assert.equal(match.roles.reduce((sum, role) => sum + role.capacity, 0), 4)
     assert.deepEqual(match.roles.map(role => role.service), ['Wischer', 'Zeitnehmer', 'Sekretär'])
+    assert.deepEqual(match.roles[0], { service: 'Wischer', capacity: 2, minimumStaff: 1 })
   })
 })
 
@@ -86,6 +97,8 @@ test('migration protects the last place and cancellation proof server-side', asy
   assert.match(migration, /request_id uuid not null unique/i)
   assert.match(migration, /secret_hash bytea not null/i)
   assert.match(migration, /booking\.secret_hash is distinct from extensions\.digest/i)
-  assert.match(migration, /release_status = 'draft' or \(pairing is not null and start_time is not null\)/i)
+  assert.match(migration, /release_status <> 'released' or start_time is not null/i)
+  const bookingFunction = migration.slice(migration.indexOf('create or replace function public.create_event_booking('))
+  assert.match(bookingFunction, /shift\.release_status = 'released'[\s\S]*?match\.release_status in \('placeholder', 'released'\)/i)
   assert.doesNotMatch(migration, /grant select[^;]+event_bookings[^;]+to anon/is)
 })

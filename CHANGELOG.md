@@ -1,5 +1,14 @@
 # Changelog
 
+## V24.0.8.1 – Opel Deckert Cup - Halbfinalturnier A
+
+- Kuchenabgabe im Verkaufsraum. Die Annahmeverantwortung entfällt.
+- Die Vorschau zeigt sechs nummerierte Begegnungen ohne Mannschaftsnamen und Anwurfzeiten. Freigegebene Spieldienste sind bei sichtbaren Begegnungen auch vor Veröffentlichung der Anwurfzeiten buchbar.
+- Freitagsaufbau auf acht Plätze mit Mindestbesetzung vier gesetzt. Der Samstagsaufbau beginnt um 08:30 Uhr. Beim Samstagsabbau sind fünf Helfer erforderlich.
+- Veranstaltungsname „Opel Deckert Cup - Halbfinalturnier A“ sowie Ablauf und Mannschaften in der Infobox ergänzt. Die Selbstauskunft für den reservierten Erwachsenenplatz genügt.
+- Spieldienste stehen am Samstag zuerst. Je Spiel bleibt ein zweiter Wischerplatz buchbar, die Mindestbesetzung beträgt einen Wischer. Zeitnehmer und Sekretär erhalten den Lizenzhinweis.
+- 270 Tests und Produktions-Build erfolgreich. Die Prüfung und die offenen Freigabepunkte sind im [Versionsbericht](reports/V24.0.8.1-Opel-Deckert-Cup.md) dokumentiert.
+
 ## V24.0.8.0 – Deckert Cup 2027
 - Eigenen Veranstaltungsbereich mit stabilem Direktlink `?event=deckert-cup` ergänzt; Aufbau am 15.01.2027 und Turniertag am 16.01.2027 werden gemeinsam geführt
 - Dienstgruppen nach Datum gegliedert, anfangs eingeklappt und per Mehrfachauswahl filterbar

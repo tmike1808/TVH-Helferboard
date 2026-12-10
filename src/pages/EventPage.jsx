@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, CakeSlice, ChevronDown, Users } from 'lucide-react'
 import MultiSelectFilter from '../components/MultiSelectFilter'
 import Topbar from '../components/Topbar'
+import { DECKERT_CUP_DATES, DECKERT_CUP_SLUG } from '../domain/deckertCup'
 import {
   cancelEventBooking,
   createEventBooking,
@@ -98,12 +99,17 @@ export default function EventPage({ slug, onBack }) {
   }
 
   const event = dashboard.event
+  const isDeckertCup = event.slug === DECKERT_CUP_SLUG
   function renderShift(shift, inMatch = false) {
+    const isSaturdaySetup = isDeckertCup
+      && shift.service === 'Aufbau'
+      && shift.date === DECKERT_CUP_DATES.tournament
     return (
       <EventShiftCard
         key={shift.id}
         shift={shift}
         inMatch={inMatch}
+        showOpenMinimum={!isSaturdaySetup}
         cakeDropoffTime={event.cake_dropoff_time}
         ownBookings={ownBookings.filter(item => item.shift_id === shift.id)}
         slug={slug}
@@ -129,6 +135,7 @@ export default function EventPage({ slug, onBack }) {
         <p className="font-bold text-slate-900">
           {formatEventDate(event.starts_on)} bis {formatEventDate(event.ends_on)}
         </p>
+        {isDeckertCup && <DeckertCupInformation />}
         <p className="mt-2 text-sm text-slate-600">
           Platz wählen, Namen eingeben und „Eintragen“ klicken. Der eigene Eintrag bleibt in diesem Browser sichtbar und kann über × wieder ausgetragen werden.
         </p>
@@ -181,10 +188,33 @@ export default function EventPage({ slug, onBack }) {
           <p className="mt-2">
             {event.cake_dropoff_location || 'Abgabeort noch offen'} · {event.cake_dropoff_time || 'Abgabezeit noch offen'}
           </p>
-          {event.cake_contact && <p className="mt-1">Annahme: {event.cake_contact}</p>}
         </div>
       )}
     </section>
+  )
+}
+
+function DeckertCupInformation() {
+  return (
+    <div className="my-4 grid gap-4 border-y border-slate-200 py-4 text-sm text-slate-700 sm:grid-cols-2">
+      <div>
+        <p className="mb-2"><strong className="text-slate-950">Turnierstart:</strong> voraussichtlich 10:00 Uhr</p>
+        <ul className="space-y-1">
+          <li>15.01.27 - Aufbau ab 19:00 Uhr</li>
+          <li>16.01.27 - Aufbau ab 08:30 Uhr</li>
+          <li>16.01.27 - Abbau ab ca. 19:00 Uhr - direkt nach Turnierende</li>
+        </ul>
+      </div>
+      <div>
+        <h2 className="mb-2 font-bold text-slate-950">Turnierteilnehmer</h2>
+        <ul className="space-y-1">
+          <li>TV Homburg</li>
+          <li>SG Zweibrücken</li>
+          <li>HSG TVA/ATSV Saarbrücken</li>
+          <li>HF Untere Saar</li>
+        </ul>
+      </div>
+    </div>
   )
 }
 
@@ -200,10 +230,16 @@ function EventServiceGroup({ group, ownBookings, renderShift }) {
     <details className="group rounded-3xl border border-slate-200 bg-white shadow-sm">
       <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-3xl px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#8B1E2D] [&::-webkit-details-marker]:hidden">
         <ChevronDown aria-hidden="true" size={18} className="shrink-0 group-open:rotate-180" />
-        <span className="mr-auto font-black text-slate-950">{group.service}</span>
+        <span className="mr-auto min-w-0">
+          <span className="block font-black text-slate-950">{group.service}</span>
+          {isMatchGroup && (
+            <span className="block text-sm font-medium text-slate-600">Zeitnehmer / Sekretär / Wischer</span>
+          )}
+        </span>
         <span className="text-sm font-semibold text-slate-600">
           {isMatchGroup && `${group.matches.size} ${group.matches.size === 1 ? 'Spiel' : 'Spiele'} · `}
-          {available} frei{ownCount > 0 && ` · ${ownCount} eigene ${ownCount === 1 ? 'Buchung' : 'Buchungen'}`}
+          {available} frei
+          {ownCount > 0 && ` · ${ownCount} eigene ${ownCount === 1 ? 'Buchung' : 'Buchungen'}`}
         </span>
       </summary>
       <div className="border-t border-slate-200 bg-slate-50 p-4">
@@ -212,7 +248,7 @@ function EventServiceGroup({ group, ownBookings, renderShift }) {
             {[...group.matches.values()].map(({ match, shifts }) => (
               <section key={match.id} aria-labelledby={`event-match-${match.id}`}>
                 <h3 id={`event-match-${match.id}`} className="font-black text-slate-950">
-                  {match.label}{match.pairing && ` · ${match.pairing}`}
+                  {match.label}
                 </h3>
                 <p className="mb-3 text-sm text-slate-600">{formatEventDateTime(match.start_time)}</p>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -248,7 +284,7 @@ function SummaryCard({ icon, label, value }) {
   )
 }
 
-function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, onChanged }) {
+function EventShiftCard({ shift, inMatch, showOpenMinimum, cakeDropoffTime, ownBookings, slug, onChanged }) {
   const generalCapacity = shift.capacity - shift.adult_slots
   const generalBooked = Number(shift.booked_count) - Number(shift.adult_booked)
   const generalRemaining = Math.max(0, generalCapacity - generalBooked)
@@ -259,7 +295,7 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
   const [slotKind, setSlotKind] = useState(
     shift.is_cake ? 'cake' : generalRemaining > 0 ? 'general' : 'adult'
   )
-  const [adultConfirmed, setAdultConfirmed] = useState(false)
+  const [adultSelfDeclared, setAdultSelfDeclared] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const submitLockRef = useRef(false)
@@ -279,15 +315,12 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
     timeLabel = cakeDropoffTime || 'Abgabezeit wird noch bekanntgegeben'
   }
   const Heading = inMatch ? 'h4' : 'h3'
-  const showParticipation = shift.participation
-    && (!inMatch || !['Zeitnehmer', 'Sekretär'].includes(shift.service))
   const { minimumStaff, ready } = getEventStaffingStatus(shift)
-
   async function submit(event) {
     event.preventDefault()
     if (submitLockRef.current || remaining === 0) return
 
-    if (slotKind === 'adult' && !adultConfirmed) {
+    if (slotKind === 'adult' && !adultSelfDeclared) {
       setMessage('Bitte die Volljährigkeit bestätigen.')
       return
     }
@@ -302,11 +335,11 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
         helperName: name.trim(),
         slotKind,
         cakeVariety: cakeVariety.trim(),
-        adultSelfDeclared: slotKind === 'adult' && adultConfirmed
+        adultSelfDeclared: slotKind === 'adult' && adultSelfDeclared
       })
       setName('')
       setCakeVariety('')
-      setAdultConfirmed(false)
+      setAdultSelfDeclared(false)
       await onChanged()
     } catch (error) {
       console.error('Eintrag konnte nicht gespeichert werden.', error)
@@ -340,7 +373,7 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Heading className="font-black text-slate-950">{inMatch ? shift.service : timeLabel}</Heading>
-          {showParticipation && (
+          {shift.participation && (
             <p className="mt-1 text-sm text-slate-600">{shift.participation}</p>
           )}
         </div>
@@ -354,7 +387,7 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
         {minimumStaff > 0 && (ready
           ? ' · Mindestbesetzung erreicht'
           : ` · Minimum: ${minimumStaff}`)}
-        {!shift.is_cake && minimumStaff === 0 && ' · Mindestbesetzung noch offen'}
+        {showOpenMinimum && !shift.is_cake && minimumStaff === 0 && ' · Mindestbesetzung noch offen'}
       </div>
 
       {ownBookings.length > 0 && (
@@ -399,7 +432,7 @@ function EventShiftCard({ shift, inMatch, cakeDropoffTime, ownBookings, slug, on
 
           {slotKind === 'adult' && (
             <label className="flex items-start gap-3 rounded-xl bg-amber-50 p-3 font-bold text-amber-950">
-              <input type="checkbox" checked={adultConfirmed} onChange={event => setAdultConfirmed(event.target.checked)} className="mt-1 h-5 w-5" />
+              <input type="checkbox" checked={adultSelfDeclared} onChange={event => setAdultSelfDeclared(event.target.checked)} className="mt-1 h-5 w-5" />
               Ich bin volljährig
             </label>
           )}
